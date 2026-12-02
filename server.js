@@ -37,6 +37,7 @@ import {
   retainNewestDraws,
   trimOldestDraws,
   listForecasts,
+  lotteryWithPredictPick,
   listPlayOrders,
   playAdminReport,
   playBalance,
@@ -54,6 +55,7 @@ import {
   resetUserPassword,
   saveExpertPick,
   saveForecast,
+  savePredictPickSettings,
   savePlayDeadlines,
   selfPlayBoard,
   SESSION_TTL_SECONDS,
@@ -551,7 +553,7 @@ function backtest(url, response, account) {
     send(response, 403, { error: "排列五回测只对超级管理员开放" });
     return;
   }
-  const lottery = getLottery(code);
+  const lottery = lotteryWithPredictPick(getLottery(code));
   if (lottery.source === "local") {
     send(response, 400, { error: "这个彩种没有回测" });
     return;
@@ -561,14 +563,16 @@ function backtest(url, response, account) {
   const n = nValue === null || nValue === "" ? 100 : clampN(nValue);
   const kValue = url.searchParams.get("k");
   const k = kValue === null || kValue === "" ? null : kValue;
-  const key = `${code}|${n}|${k ?? ""}|${draws.length}|${draws[0]?.issue || ""}`;
+  const key = `${code}|${n}|${k ?? ""}|${lottery.defaultPickCount}|${lottery.maxPickCount}|${draws.length}|${draws[0]?.issue || ""}`;
   let payload = backtestCache.get(key);
   if (!payload) {
+    const report = backtestLottery(draws, lottery, n, k);
+    report.pickLimits = { defaultK: lottery.defaultPickCount, maxK: lottery.maxPickCount };
     payload = {
       n,
       k,
       methods: BACKTEST_METHODS,
-      result: backtestLottery(draws, lottery, n, k),
+      result: report,
     };
     backtestCache.set(key, payload);
     if (backtestCache.size > 12) backtestCache.delete(backtestCache.keys().next().value);
@@ -578,7 +582,7 @@ function backtest(url, response, account) {
 
 function forecast(url, response, user) {
   const code = lotteryCodeFrom(url.searchParams.get("lottery"));
-  const lottery = getLottery(code);
+  const lottery = lotteryWithPredictPick(getLottery(code));
   if (lottery.source === "local") {
     send(response, 400, { error: "这个彩种没有预测" });
     return;
@@ -594,6 +598,7 @@ function forecast(url, response, user) {
     : null;
   send(response, 200, {
     lottery: publicLottery(lottery),
+    pickLimits: { defaultK: lottery.defaultPickCount, maxK: lottery.maxPickCount },
     drawCount: draws.length,
     latest: draws[0] ? presentDraw(draws[0]) : null,
     archive,
@@ -624,7 +629,7 @@ function readArchive(code, draws) {
 async function replaceForecast(request, response) {
   const body = await readJson(request);
   const code = lotteryCodeFrom(body.lottery);
-  const lottery = getLottery(code);
+  const lottery = lotteryWithPredictPick(getLottery(code));
   if (lottery.source === "local") {
     send(response, 400, { error: "这个彩种没有预测" });
     return;
@@ -998,6 +1003,13 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/api/predict") {
       forecast(url, response, account);
+      return;
+    }
+    if (request.method === "PUT" && url.pathname === "/api/predict-picks") {
+      const body = await readJson(request);
+      const saved = savePredictPickSettings(body.lottery, body);
+      backtestCache.clear();
+      send(response, 200, saved);
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/backtest") {

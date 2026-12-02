@@ -14,15 +14,48 @@ const PARITY_WEIGHT = 0.5;
 // 第 0 期（最新）权重是 1，第 20 期约 0.5，第 40 期约 0.25。
 const RECENCY_HALF_LIFE = 20;
 
+const PICK_MIN = 1;
+const PICK_MAX = 10;
+
+function wholePick(value, min, max) {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < min || number > max) return null;
+  return number;
+}
+
+// 没单独配置时，默认每位 4 个，最多 5 个。管理员可按彩种改这两项，上限不超过 0–9 共 10 个号。
+export function predictPickLimits(lottery) {
+  const maxK = wholePick(lottery?.maxPickCount, PICK_MIN, PICK_MAX) ?? 5;
+  const preferred = wholePick(lottery?.defaultPickCount, PICK_MIN, PICK_MAX) ?? 4;
+  return { maxK, defaultK: Math.min(preferred, maxK) };
+}
+
+export function normalizePredictPickSettings(input) {
+  const maxK = wholePick(input?.maxK, PICK_MIN, PICK_MAX);
+  const defaultK = wholePick(input?.defaultK, PICK_MIN, PICK_MAX);
+  if (maxK === null || defaultK === null) {
+    const error = new Error("每位个数要是 1 到 10 的整数");
+    error.status = 400;
+    throw error;
+  }
+  if (defaultK > maxK) {
+    const error = new Error("默认个数不能大于最多个数");
+    error.status = 400;
+    throw error;
+  }
+  return { defaultK, maxK };
+}
+
 export function defaultPickCount(lottery) {
-  return 4;
+  return predictPickLimits(lottery).defaultK;
 }
 
 export function clampPickCount(value, lottery) {
-  if (value === undefined || value === null || value === "") return defaultPickCount(lottery);
+  const { maxK, defaultK } = predictPickLimits(lottery);
+  if (value === undefined || value === null || value === "") return defaultK;
   const number = Number(value);
-  if (!Number.isInteger(number)) return defaultPickCount(lottery);
-  return Math.min(5, Math.max(1, number));
+  if (!Number.isInteger(number)) return defaultK;
+  return Math.min(maxK, Math.max(PICK_MIN, number));
 }
 
 function omissionAt(draws, position, digit) {

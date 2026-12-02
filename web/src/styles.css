@@ -681,7 +681,13 @@ th { color: var(--purple-deep); }
 .prize-form label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
 .prize-form input { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--input-bg); }
 .prize-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
-.user-check { display: flex; align-items: center; gap: 6px; }
+.user-check { display: flex; align-items: flex-start; gap: 8px; }
+.panel .user-check { display: flex; }
+.panel .user-check input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 auto; margin: 2px 0 0; padding: 0; border: 0; border-radius: 4px; accent-color: var(--brand); }
+.pick-users { display: grid; gap: 8px; margin: 10px 0 14px; }
+.pick-user { padding: 10px; border: 1px solid var(--brand-line); border-radius: 12px; background: var(--bg); }
+.pick-user span { display: grid; gap: 3px; min-width: 0; }
+.pick-user small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .play-admin-search { display: grid; gap: 6px; margin: 10px 0; color: var(--muted); font-size: 12px; }
 .play-admin-search input, .play-admin-filters input, .play-admin-filters select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; background: var(--input-bg); }
 .wallet-list { display: grid; gap: 9px; }

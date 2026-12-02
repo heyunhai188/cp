@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOTTERIES } from "./lottery.js";
-import { clampPickCount, predict } from "./predict.js";
+import { clampPickCount, normalizePredictPickSettings, predict } from "./predict.js";
 
 const draws = [
   { digits: [1, 2, 3] },
@@ -90,4 +90,14 @@ test("排列五综合预测仍是五位，每位不超过设定个数", () => {
   assert.equal(result.joint.compound.positions.length, 5);
   assert.ok(result.joint.compound.positions.every((item) => item.digits.length <= 3));
   assert.equal(result.joint.compound.bets, result.joint.compound.positions.reduce((total, item) => total * item.digits.length, 1));
+});
+
+test("configured pick limits replace the built-in default of 4 and maximum of 5", () => {
+  const roomy = { ...LOTTERIES.pl5, defaultPickCount: 6, maxPickCount: 8 };
+  assert.equal(clampPickCount(undefined, roomy), 6);
+  assert.equal(predict([{ digits: [1, 2, 3, 4, 5] }], roomy, 10, 9).k, 8);
+  const tight = { ...LOTTERIES.fc3d, defaultPickCount: 4, maxPickCount: 3 };
+  assert.equal(clampPickCount("", tight), 3);
+  assert.deepEqual(normalizePredictPickSettings({ defaultK: 4, maxK: 6 }), { defaultK: 4, maxK: 6 });
+  assert.throws(() => normalizePredictPickSettings({ defaultK: 6, maxK: 4 }), /默认个数不能大于最多个数/);
 });

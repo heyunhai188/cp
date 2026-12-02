@@ -154,6 +154,7 @@ async function load() {
     if (!data.result.trials) {
       note.value = `${data.result.lottery.name} 库里有 ${data.result.drawCount} 期。近 ${data.result.n} 期回测至少要 ${data.result.n + 1} 期。`;
     }
+    if (k.value && data.result?.k != null) k.value = String(data.result.k);
   } catch (err) {
     if (id !== requestId) return;
     error.value = err.message || "回测失败";
@@ -231,7 +232,7 @@ onMounted(load);
     <div class="range-row">
       <span>每位</span>
       <input v-model="k" inputmode="numeric" aria-label="每位取号个数" placeholder="默认" @change="load" />
-      <span>个号</span>
+      <span>个号，最多 {{ result?.pickLimits?.maxK || 5 }} 个</span>
     </div>
     <div class="range-row">
       <span>1倍中奖</span>
@@ -247,7 +248,7 @@ onMounted(load);
     <button class="btn gold" type="button" :disabled="running" @click="load">{{ running ? "计算中…" : "重新计算" }}</button>
     </details>
   </section>
-  <p class="quiet">{{ result && method && result.trials ? `${result.lottery.name} · ${method.name}。每次预测使用开奖前近 ${result.n} 期，之后用实际开奖逐期核对；每位个数留空时默认取 4 个。` : note }}</p>
+  <p class="quiet">{{ result && method && result.trials ? `${result.lottery.name} · ${method.name}。每次预测使用开奖前近 ${result.n} 期，之后用实际开奖逐期核对；每位个数留空时默认取 ${result.pickLimits?.defaultK || 4} 个。` : note }}</p>
 
   <article v-if="result && (!result.trials || !method)" class="panel backtest-card">
     <h2>{{ result.lottery.name }}</h2>

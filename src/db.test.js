@@ -21,7 +21,9 @@ const {
   saveExpertPick,
   saveForecast,
   setUserRecommend,
+  savePredictPickSettings,
   trimOldestDraws,
+  getPredictPickSettings,
   retainNewestDraws,
   upsertDraws,
 } = await import("./db.js");
@@ -145,6 +147,14 @@ test("a forecast is kept once per issue unless explicitly replaced", () => {
   });
   assert.equal(replaced.replaced, true);
   assert.deepEqual(listForecasts("fc3d")[0].payload.jointDirects[0].digits, [9, 9, 9]);
+});
+
+test("predict pick settings are stored per lottery and default to 4 and 5", () => {
+  assert.deepEqual(getPredictPickSettings("fc3d"), { lotteryCode: "fc3d", defaultK: 4, maxK: 5 });
+  assert.deepEqual(savePredictPickSettings("pl5", { defaultK: 6, maxK: 8 }), { lotteryCode: "pl5", defaultK: 6, maxK: 8 });
+  assert.deepEqual(getPredictPickSettings("pl5"), { lotteryCode: "pl5", defaultK: 6, maxK: 8 });
+  assert.deepEqual(getPredictPickSettings("fc3d"), { lotteryCode: "fc3d", defaultK: 4, maxK: 5 });
+  assert.throws(() => savePredictPickSettings("self3d", { defaultK: 4, maxK: 5 }), /没有预测/);
 });
 
 test.after(() => {

@@ -55,7 +55,7 @@
 - `play_deadline:<彩种>`：模拟投注截止时间。
 - `scheduledSync:lastSlot`：最近执行的自动同步时间槽。
 - `scheduledSync:completedDate`：三个彩种都已完成的日期。
-- `scheduledSync:state:<日期>:<彩种>`：该彩种当日的自动同步结果 JSON，记录是否完成、最近尝试时间和提示。
+- `predictPick:<彩种>`：该彩种预测的默认每位个数和最多个数，JSON 为 `{ "defaultK", "maxK" }`。没有这条记录时默认 4 个、最多 5 个。
 
 自动同步按彩种分别记录完成状态。清空开奖记录会删掉 `remoteTotal:` 缓存，不删除常规站点配置；其他配置和标记由分区清理保留。
 

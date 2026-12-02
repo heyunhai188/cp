@@ -1,6 +1,6 @@
 // 预测存档按「当时最新一期」保存，用来核对紧接着的下一期。
 // 只用这一期和更早的开奖计算，避免事后补档时看到已经开出的号码。
-import { getDraws, getForecast, saveForecast } from "./db.js";
+import { getDraws, getForecast, lotteryWithPredictPick, saveForecast } from "./db.js";
 import { getLottery } from "./lottery.js";
 import { archivePayload, predict } from "./predict.js";
 
@@ -16,7 +16,7 @@ export function missingForecastWindows(draws, savedIssues, lookback = 15) {
 }
 
 export function ensureAdvanceForecasts(lotteryCode, { lookback = 15, n = 100 } = {}) {
-  const lottery = getLottery(lotteryCode);
+  const lottery = lotteryWithPredictPick(getLottery(lotteryCode));
   if (lottery.source === "local") return [];
   const draws = getDraws(lottery.code);
   const savedIssues = new Set();

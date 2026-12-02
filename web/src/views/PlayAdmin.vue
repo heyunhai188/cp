@@ -278,7 +278,16 @@ onMounted(async () => {
 
   <section v-if="pane === 'prize'" id="prize-management" class="panel play-admin-section">
     <div class="play-admin-section-head"><div><p class="eyebrow">结算金额</p><h2>单注奖金</h2></div><span class="admin-count">已选 {{ selectedIds.length }} 人</span></div>
-    <p class="quiet">每个彩种可以按人单独设置。不设置时福彩3D、排列三、自开3D默认 1040 元，排列五默认 100000 元。勾选多人后一次保存，会把下面的金额同时应用到这些人。已经开奖的订单不重算。</p>
+    <p class="quiet">每个彩种可以按人单独设置。不设置时福彩3D、排列三、自开3D默认 1040 元，排列五默认 100000 元。先勾选用户，再把下面的金额应用到这些人。已经开奖的订单不重算。</p>
+    <label class="play-admin-search">选择用户<input v-model="walletSearch" type="search" placeholder="输入账号" aria-label="搜索要设置奖金的用户" /></label>
+    <button class="btn ghost small" type="button" @click="toggleFiltered">{{ allFilteredSelected ? "取消全选" : "全选当前列表" }}</button>
+    <div class="pick-users">
+      <label v-for="user in filteredUsers" :key="user.id" class="user-check pick-user">
+        <input type="checkbox" :checked="selectedIds.includes(user.id)" @change="toggleUser(user.id)" />
+        <span><strong>{{ user.username }}</strong><small>{{ user.roleName }} · {{ prizeText(user) }}</small></span>
+      </label>
+      <p v-if="!filteredUsers.length" class="quiet empty-hint">{{ users.length ? "没有匹配的试玩用户。" : "还没有开启试玩权限的用户。" }}</p>
+    </div>
     <form class="prize-form" @submit.prevent="savePrizes(false)">
       <label>福彩3D<input v-model="prizeDraft.fc3d" inputmode="numeric" aria-label="福彩3D单注奖金" /></label>
       <label>排列三<input v-model="prizeDraft.pl3" inputmode="numeric" aria-label="排列三单注奖金" /></label>

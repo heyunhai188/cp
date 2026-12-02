@@ -28,6 +28,11 @@ const lottery = ref(currentLottery());
 const n = ref(predictRange());
 const rangeText = ref(String(n.value));
 const k = ref(localStorage.getItem(`predict.k.${lottery.value}`) || "");
+const pickLimits = ref({ defaultK: 4, maxK: 5 });
+const defaultKText = ref("4");
+const maxKText = ref("5");
+const savingLimits = ref(false);
+let limitsLottery = "";
 const data = ref(null);
 const note = ref("");
 const error = ref("");
@@ -55,6 +60,7 @@ async function load() {
     error.value = "";
     data.value = next;
     k.value = String(next.k);
+    showLimits(next.pickLimits, lottery.value);
     localStorage.setItem(`predict.k.${lottery.value}`, String(next.k));
     if (!next.window) {
       note.value = "还没有开奖。先到规则统计页同步近 500 期。";
@@ -77,11 +83,46 @@ function switchLottery(code) {
   n.value = predictRange(code);
   rangeText.value = String(n.value);
   k.value = localStorage.getItem(`predict.k.${code}`) || "";
+  limitsLottery = "";
   checksN.value = Number(localStorage.getItem(`predict.checksN.${code}`)) || 30;
   expandedCheck.value = "";
   note.value = "";
   localStorage.setItem("lottery.code", code);
   load();
+}
+
+function showLimits(limits, code) {
+  const next = limits?.maxK ? limits : { defaultK: 4, maxK: 5 };
+  pickLimits.value = next;
+  if (limitsLottery !== code) {
+    defaultKText.value = String(next.defaultK);
+    maxKText.value = String(next.maxK);
+    limitsLottery = code;
+  }
+}
+
+async function savePickLimits() {
+  if (!session.user?.canOperate || savingLimits.value) return;
+  savingLimits.value = true;
+  error.value = "";
+  try {
+    const saved = await request("/api/predict-picks", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lottery: lottery.value,
+        defaultK: Number(defaultKText.value),
+        maxK: Number(maxKText.value),
+      }),
+    });
+    limitsLottery = "";
+    showLimits(saved, lottery.value);
+    await load();
+  } catch (err) {
+    error.value = err.message || "取号设置保存失败";
+  } finally {
+    savingLimits.value = false;
+  }
 }
 
 function setN(value) {
@@ -221,8 +262,22 @@ function setSection(id) {
     <div class="range-row">
       <span>每位</span>
       <input v-model="k" inputmode="numeric" aria-label="每位取号个数" @change="load" />
-      <span>个号，最多 5 个</span>
+      <span>个号，最多 {{ pickLimits.maxK }} 个</span>
     </div>
+    <template v-if="session.user?.canOperate">
+      <p class="quiet">管理员按彩种设置。默认一般是 4 个，最多个数决定这里能填到几位。保存后对所有账号生效。</p>
+      <div class="range-row">
+        <span>默认</span>
+        <input v-model="defaultKText" inputmode="numeric" aria-label="默认每位个数" />
+        <span>个</span>
+      </div>
+      <div class="range-row">
+        <span>最多</span>
+        <input v-model="maxKText" inputmode="numeric" aria-label="每位最多个数" />
+        <span>个</span>
+      </div>
+      <button class="btn gold small" type="button" :disabled="savingLimits" @click="savePickLimits">保存这个彩种的取号设置</button>
+    </template>
     </details>
   </section>
   <p class="quiet">{{ note }}</p>
@@ -301,16 +356,18 @@ function setSection(id) {
     <section v-if="currentArchive" class="panel archive-card">
       <h2>本期存档 · {{ currentArchive.archive.basedIssue }} 期后</h2>
       <p>依据 {{ currentArchive.archive.basedIssue }} 预测下一期。近 {{ currentArchive.archive.n }} 期，每位 {{ currentArchive.archive.k }} 个号。保存于 {{ formatStamp(currentArchive.archive.createdAt) }}。每天同步到当日开奖后会自动保存下一期预测。开出下一期并同步后，这份就不能再改。</p>
+      <p class="compound">综合复式 {{ compoundLine(currentArchive.saved.jointCompound) }}</p>
+      <p class="compound">热号复式 {{ compoundLine(currentArchive.saved.hotCompound) }}</p>
+      <p class="compound">冷号复式 {{ compoundLine(currentArchive.saved.coldCompound) }}</p>
       <p class="compound">综合直选 {{ (currentArchive.saved.jointDirects || []).map((item) => item.digits.join("")).join("、") }}</p>
-      <p class="compound">{{ compoundLine(currentArchive.saved.jointCompound) }}</p>
-      <p class="quiet">热号直选 {{ (currentArchive.saved.hotDirects || []).map((item) => `${item.name} ${item.digits.join("")}`).join("、") }}</p>
+      <p class="quiet">冷热直选 {{ (currentArchive.saved.hotDirects || []).map((item) => `${item.name} ${item.digits.join("")}`).join("、") }}</p>
       <p v-if="currentArchive.differs && session.user?.canOperate" class="hint">当前页面和存档不一致。覆盖后，今晚核对按现在这份。</p>
       <button v-if="session.user?.canOperate" class="btn gold" type="button" :disabled="replacing" @click="replaceForecast">用当前预测覆盖</button>
     </section>
     <p v-else class="quiet">还没有本期存档。</p>
     <section v-if="drawnChecks().length" class="panel predict-block">
-      <h2>开奖核对 · 综合直选 {{ rate((item) => item.grade.jointDirects.length) }} · 综合复式 {{ rate((item) => item.grade.jointCompound) }}</h2>
-      <p class="hint">综合直选 {{ rate((item) => item.grade.jointDirects.length) }} · 综合复式 {{ rate((item) => item.grade.jointCompound) }} · 冷热直选 {{ rate((item) => item.grade.hotDirects.length) }} · 热号复式 {{ rate((item) => item.grade.hotCompound) }} · 冷号复式 {{ rate((item) => item.grade.coldCompound) }}</p>
+      <h2>开奖核对 · 综合复式 {{ rate((item) => item.grade.jointCompound) }} · 热号复式 {{ rate((item) => item.grade.hotCompound) }} · 冷号复式 {{ rate((item) => item.grade.coldCompound) }}</h2>
+      <p class="hint">综合复式 {{ rate((item) => item.grade.jointCompound) }} · 热号复式 {{ rate((item) => item.grade.hotCompound) }} · 冷号复式 {{ rate((item) => item.grade.coldCompound) }} · 综合直选 {{ rate((item) => item.grade.jointDirects.length) }} · 冷热直选 {{ rate((item) => item.grade.hotDirects.length) }}</p>
       <label class="check-window">核对最近
         <select :value="checksN" @change="setChecksN($event.target.value)">
           <option v-for="count in [10, 30, 50, 100, 200, 500]" :key="count" :value="count">{{ count }} 期</option>
@@ -321,7 +378,7 @@ function setSection(id) {
       <div class="panel query-table">
         <table>
           <thead>
-            <tr><th>依据</th><th>开奖</th><th>号码</th><th>综合直选</th><th>综合复式</th><th>冷热直选</th><th>热号复式</th><th>冷号复式</th><th>详情</th></tr>
+            <tr><th>依据</th><th>开奖</th><th>号码</th><th>综合复式</th><th>热号复式</th><th>冷号复式</th><th>综合直选</th><th>冷热直选</th><th>详情</th></tr>
           </thead>
           <tbody>
             <template v-for="item in drawnChecks()" :key="item.basedIssue">
@@ -329,11 +386,11 @@ function setSection(id) {
                 <td>{{ item.basedIssue }}</td>
                 <td>{{ item.resultIssue }} {{ item.resultDate }}</td>
                 <td>{{ item.resultDigits.join("") }}</td>
-                <td><b v-if="item.grade.jointDirects.length" class="hit">中 {{ item.grade.jointDirects.join("、") }}</b><template v-else>未中</template></td>
                 <td><b v-if="item.grade.jointCompound" class="hit">中</b><template v-else>未中</template></td>
-                <td><b v-if="item.grade.hotDirects.length" class="hit">中 {{ item.grade.hotDirects.join("、") }}</b><template v-else>未中</template></td>
                 <td><b v-if="item.grade.hotCompound" class="hit">中</b><template v-else>未中</template></td>
                 <td><b v-if="item.grade.coldCompound" class="hit">中</b><template v-else>未中</template></td>
+                <td><b v-if="item.grade.jointDirects.length" class="hit">中 {{ item.grade.jointDirects.join("、") }}</b><template v-else>未中</template></td>
+                <td><b v-if="item.grade.hotDirects.length" class="hit">中 {{ item.grade.hotDirects.join("、") }}</b><template v-else>未中</template></td>
                 <td><button class="text-btn" type="button" @click="expandedCheck = expandedCheck === item.basedIssue ? '' : item.basedIssue">{{ expandedCheck === item.basedIssue ? "收起" : "号码" }}</button></td>
               </tr>
               <tr v-if="expandedCheck === item.basedIssue">

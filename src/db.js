@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { getLottery, LOTTERIES } from "./lottery.js";
 import { hashPassword, randomPassword, verifyPassword } from "./password.js";
 import { countBets, directHit, DEFAULT_DEADLINE, DIRECT_PRIZE, linePrize, lineStake, normalizeDeadline, normalizeMultiple, normalizeSelection, upcomingWindow } from "./play.js";
+import { normalizePredictPickSettings, predictPickLimits } from "./predict.js";
 import { normalizeDefinition, presetRules } from "./rules.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -218,6 +219,42 @@ function metaSet(key, value) {
     INSERT INTO app_meta (key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(key, value);
+}
+
+function readPredictPick(lotteryCode) {
+  let saved = null;
+  try { saved = JSON.parse(metaGet(`predictPick:${lotteryCode}`) || "null"); } catch { saved = null; }
+  return predictPickLimits({
+    defaultPickCount: saved?.defaultK,
+    maxPickCount: saved?.maxK,
+  });
+}
+
+export function getPredictPickSettings(lotteryCode) {
+  const lottery = getLottery(lotteryCode);
+  if (lottery.source === "local") {
+    const error = new Error("这个彩种没有预测");
+    error.status = 400;
+    throw error;
+  }
+  return { lotteryCode: lottery.code, ...readPredictPick(lottery.code) };
+}
+
+export function savePredictPickSettings(lotteryCode, input) {
+  const lottery = getLottery(lotteryCode);
+  if (lottery.source === "local") {
+    const error = new Error("这个彩种没有预测");
+    error.status = 400;
+    throw error;
+  }
+  const settings = normalizePredictPickSettings(input);
+  metaSet(`predictPick:${lottery.code}`, JSON.stringify(settings));
+  return { lotteryCode: lottery.code, ...settings };
+}
+
+export function lotteryWithPredictPick(lottery) {
+  const limits = readPredictPick(lottery.code);
+  return { ...lottery, defaultPickCount: limits.defaultK, maxPickCount: limits.maxK };
 }
 
 // 只在第一次建库时插入预设规则。删光规则再重启不会再种，标记在 app_meta。
