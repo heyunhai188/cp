@@ -67,10 +67,9 @@ onMounted(() => {
 <template>
   <div class="login-wrap">
     <form class="login-card" @submit.prevent="submit">
-      <p class="eyebrow">开奖统计</p>
-      <h1>登录</h1>
-      <p class="lede">福彩3D、排列三、排列五。</p>
-      <p class="quiet">登录有效期为 12 小时，到期后需要重新登录。</p>
+      <p class="brand-mark">开奖统计</p>
+      <h1>数据台</h1>
+      <p class="lede">福彩 3D、排列三、排列五 · 冷静核对与复盘</p>
       <label>账号
         <input v-model="username" name="username" autocomplete="username" required />
       </label>
@@ -80,7 +79,8 @@ onMounted(() => {
       <label v-if="captchaRequired">验证码
         <div class="captcha-row"><input v-model="captchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" maxlength="5" placeholder="输入图片中的 5 位字符" required /><button class="captcha-refresh" type="button" :disabled="captchaLoading" aria-label="刷新验证码" @click="refreshCaptcha"><img v-if="captchaImage" :src="captchaImage" alt="登录验证码，点击可刷新" /><span v-else>{{ captchaLoading ? "加载中" : "刷新图片" }}</span></button></div>
       </label>
-      <button class="btn gold" type="submit" :disabled="submitting || captchaLoading || captchaRequired && !captchaId">{{ submitting ? "正在验证…" : "登录" }}</button>
+      <button class="btn gold" type="submit" :disabled="submitting || captchaLoading || captchaRequired && !captchaId">{{ submitting ? "正在验证…" : "进入" }}</button>
+      <p class="quiet">会话 12 小时有效</p>
       <p class="form-error">{{ error }}</p>
     </form>
   </div>

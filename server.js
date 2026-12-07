@@ -45,6 +45,7 @@ import {
   queuePlaySettlement,
   listRoles,
   listPriceSymbols,
+  listPriceWatchLists,
   listRules,
   listUsers,
   listExpertPicks,
@@ -82,7 +83,8 @@ import { officialDrawIsToday } from "./src/sync.js";
 import { syncDraws } from "./src/syncDraws.js";
 import { loadSsqDraws } from "./src/ssqDraws.js";
 import { priceSnapshot, restartPriceFeed, setWatchlist, startPriceFeed } from "./src/prices.js";
-import { loadSpotCatalog, normalizeWatchlist } from "./src/priceWatch.js";
+import { PRICE_CATEGORIES, isPriceCategory, loadSpotCatalog, normalizeWatchlist, describeSymbol } from "./src/priceWatch.js";
+import { KLINE_INTERVALS, loadBinanceKlines, loadBinanceTicker24hr, normalizeKlineQuery } from "./src/priceKlines.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
 const webDir = path.join(root, "web", "dist");
@@ -915,13 +917,44 @@ const server = http.createServer(async (request, response) => {
       send(response, 200, priceSnapshot());
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/prices/klines") {
+      if (!account.canPrices) {
+        send(response, 403, { error: "没有行情权限" });
+        return;
+      }
+      try {
+        const allowed = new Set(listPriceSymbols());
+        const query = normalizeKlineQuery(url.searchParams.get("symbol"), url.searchParams.get("interval"), allowed);
+        const [candles, ticker] = await Promise.all([
+          loadBinanceKlines(query.symbol, query.interval),
+          loadBinanceTicker24hr(query.symbol).catch(() => null),
+        ]);
+        const meta = describeSymbol(query.symbol);
+        send(response, 200, {
+          symbol: query.symbol,
+          name: meta.name,
+          category: meta.category,
+          interval: query.interval,
+          intervals: KLINE_INTERVALS,
+          ticker,
+          candles,
+        });
+      } catch (error) {
+        send(response, error.status || 502, { error: error.message || "暂时读不到 K 线" });
+      }
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/prices/catalog") {
       if (!account.canManage) {
         send(response, 403, { error: "只有超级管理员可以调整显示的币种" });
         return;
       }
       try {
-        send(response, 200, { symbols: await loadSpotCatalog(), selected: listPriceSymbols() });
+        send(response, 200, {
+          categories: PRICE_CATEGORIES,
+          symbols: await loadSpotCatalog(),
+          selected: listPriceWatchLists(),
+        });
       } catch (error) {
         send(response, 502, { error: error.message || "暂时读不到币安的币种列表" });
       }
@@ -934,12 +967,13 @@ const server = http.createServer(async (request, response) => {
       }
       try {
         const body = await readJson(request);
+        const category = isPriceCategory(body.category) ? body.category : "crypto";
         const catalog = await loadSpotCatalog();
-        const symbols = normalizeWatchlist(body.symbols, new Set(catalog.map((item) => item.symbol)));
-        savePriceSymbols(symbols);
-        setWatchlist(symbols);
+        const symbols = normalizeWatchlist(body.symbols, new Set(catalog.map((item) => item.symbol)), category);
+        savePriceSymbols(symbols, category);
+        setWatchlist(listPriceSymbols());
         restartPriceFeed();
-        send(response, 200, { symbols, ...priceSnapshot() });
+        send(response, 200, { category, symbols, selected: listPriceWatchLists(), ...priceSnapshot() });
       } catch (error) {
         send(response, error.status || 502, { error: error.message || "币种没有保存" });
       }

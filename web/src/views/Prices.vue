@@ -1,56 +1,117 @@
 <script setup>
-// 行情页。有 canPrices 才能进；名单由超级管理员在本页调整，全站共用。
-// 价格只读本站 /api/prices，浏览器不直连交易所。
-import { computed, onMounted, onUnmounted, ref } from "vue";
+// 行情页：整页参考币安 App 深色行情（分类、列表、涨跌色块）。
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { request } from "../api.js";
 import { session } from "../session.js";
 
+const router = useRouter();
+
+const TABS = [
+  { id: "crypto", label: "加密货币" },
+  { id: "stocks", label: "美股" },
+  { id: "metals", label: "贵金属" },
+];
+
+const tab = ref(localStorage.getItem("prices.tab") || "crypto");
 const snapshot = ref(null);
 const error = ref("");
 const catalog = ref([]);
-const selected = ref([]);
+const selectedByCategory = ref({ crypto: [], stocks: [], metals: [] });
 const query = ref("");
 const editing = ref(false);
 const saving = ref(false);
 const editorError = ref("");
+const flash = ref({});
 let timer = null;
+let flashTimers = {};
 
-// 搜索结果最多给 20 条，避免币安上千个现货一次铺开。
+const selected = computed({
+  get: () => selectedByCategory.value[tab.value] || [],
+  set: (value) => {
+    selectedByCategory.value = { ...selectedByCategory.value, [tab.value]: value };
+  },
+});
+
+const visibleQuotes = computed(() => (snapshot.value?.quotes || []).filter((item) => (item.category || "crypto") === tab.value));
+
 const matches = computed(() => {
   const text = query.value.trim().toLowerCase();
   if (!text) return [];
   const chosen = new Set(selected.value);
-  return catalog.value.filter((item) => !chosen.has(item.symbol) && (
+  return catalog.value.filter((item) => item.category === tab.value && !chosen.has(item.symbol) && (
     item.symbol.toLowerCase().includes(text)
     || item.base.toLowerCase().includes(text)
     || item.name.toLowerCase().includes(text)
   )).slice(0, 20);
 });
 
+const loadingFirst = computed(() => !snapshot.value && !error.value);
+
+function setTab(id) {
+  tab.value = id;
+  localStorage.setItem("prices.tab", id);
+  editing.value = false;
+  query.value = "";
+  editorError.value = "";
+}
+
+function markFlash(symbol, direction) {
+  flash.value = { ...flash.value, [symbol]: direction };
+  clearTimeout(flashTimers[symbol]);
+  flashTimers[symbol] = setTimeout(() => {
+    const next = { ...flash.value };
+    delete next[symbol];
+    flash.value = next;
+  }, 500);
+}
+
 async function load() {
   try {
-    snapshot.value = await request("/api/prices");
+    const previous = Object.fromEntries((snapshot.value?.quotes || []).map((item) => [item.symbol, item.price]));
+    const next = await request("/api/prices");
+    for (const quote of next.quotes || []) {
+      const old = previous[quote.symbol];
+      if (old != null && quote.price != null && old !== quote.price) {
+        markFlash(quote.symbol, quote.price > old ? "flash-up" : "flash-down");
+      }
+    }
+    snapshot.value = next;
     error.value = "";
   } catch (err) {
     error.value = err.message || "行情读取失败";
   }
 }
 
-// 币种目录和当前名单只给超级管理员拉，普通有行情权限的账号只看价格。
 async function loadCatalog() {
   if (!session.user?.canManage) return;
   try {
     const data = await request("/api/prices/catalog");
     catalog.value = data.symbols || [];
-    selected.value = [...(data.selected || [])];
+    selectedByCategory.value = {
+      crypto: [...(data.selected?.crypto || [])],
+      stocks: [...(data.selected?.stocks || [])],
+      metals: [...(data.selected?.metals || [])],
+    };
     editorError.value = "";
   } catch (err) {
-    editorError.value = err.message || "币种列表读取失败";
+    editorError.value = err.message || "品种列表读取失败";
   }
 }
 
 function symbolName(symbol) {
   return catalog.value.find((item) => item.symbol === symbol)?.name || symbol.replace(/USDT$/, "");
+}
+
+function pairLabel(quote) {
+  const base = String(quote?.symbol || "").replace(/USDT$/, "");
+  if ((quote?.category || tab.value) === "stocks" && base.endsWith("B")) return `${base.slice(0, -1)}/USDT`;
+  return `${base}/USDT`;
+}
+
+function openChart(quote) {
+  if (!quote?.symbol) return;
+  router.push(`/prices/${quote.symbol}`);
 }
 
 function addSymbol(symbol) {
@@ -72,7 +133,6 @@ function moveSymbol(index, step) {
   selected.value = copy;
 }
 
-// 保存后服务端会改库并重新订阅；返回里已带最新快照，不必再等下一轮轮询。
 async function saveWatch() {
   saving.value = true;
   editorError.value = "";
@@ -80,7 +140,7 @@ async function saveWatch() {
     const data = await request("/api/prices/watch", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ symbols: selected.value }),
+      body: JSON.stringify({ category: tab.value, symbols: selected.value }),
     });
     snapshot.value = {
       source: data.source,
@@ -88,6 +148,13 @@ async function saveWatch() {
       warning: data.warning,
       quotes: data.quotes,
     };
+    if (data.selected) {
+      selectedByCategory.value = {
+        crypto: [...(data.selected.crypto || [])],
+        stocks: [...(data.selected.stocks || [])],
+        metals: [...(data.selected.metals || [])],
+      };
+    }
     editing.value = false;
   } catch (err) {
     editorError.value = err.message || "没有保存";
@@ -96,7 +163,6 @@ async function saveWatch() {
   }
 }
 
-// 切到后台就停，省流量；回到前台立刻补一次。
 function tick() {
   if (document.hidden) return;
   load();
@@ -108,7 +174,7 @@ function onVisibility() {
 
 function formatPrice(value) {
   if (value == null) return "--";
-  const digits = value >= 1 ? 2 : 6;
+  const digits = value >= 1000 ? 2 : value >= 1 ? 2 : 6;
   return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
@@ -123,21 +189,12 @@ function changeClass(value) {
   return value > 0 ? "up" : "down";
 }
 
-function sourceLabel(name) {
-  if (name === "binance") return "币安";
-  if (name === "okx") return "OKX";
-  return "尚未连接";
-}
-
-function formatTime(timestamp) {
-  if (!timestamp) return "";
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "";
-  const part = (value) => String(value).padStart(2, "0");
-  return `${part(date.getHours())}:${part(date.getMinutes())}:${part(date.getSeconds())}`;
-}
+watch(tab, () => {
+  if (!TABS.some((item) => item.id === tab.value)) tab.value = "crypto";
+});
 
 onMounted(() => {
+  if (!TABS.some((item) => item.id === tab.value)) tab.value = "crypto";
   load();
   loadCatalog();
   timer = setInterval(tick, 2000);
@@ -146,60 +203,85 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearInterval(timer);
+  Object.values(flashTimers).forEach(clearTimeout);
   document.removeEventListener("visibilitychange", onVisibility);
 });
 </script>
 
 <template>
-  <section v-if="session.user?.canManage" class="panel">
-    <div class="ssq-draw-head">
-      <h2>显示的币种</h2>
-      <button class="btn ghost small" type="button" @click="editing = !editing">{{ editing ? "收起" : "调整" }}</button>
+  <div class="bn-screen">
+    <div class="bn-tabs" role="tablist">
+      <button
+        v-for="item in TABS"
+        :key="item.id"
+        type="button"
+        role="tab"
+        :aria-selected="tab === item.id"
+        :class="{ on: tab === item.id }"
+        @click="setTab(item.id)"
+      >{{ item.label }}</button>
     </div>
-    <p class="quiet">全站共用这一份名单，最多 20 个。按 USDT 现货选择，保存后重新拉行情。</p>
-    <p v-if="editorError" class="banner">{{ editorError }}</p>
-    <form v-if="editing" @submit.prevent="saveWatch">
-      <label>搜索
-        <input v-model="query" type="search" placeholder="例如 LTC 或 莱特币" autocomplete="off">
-      </label>
-      <div v-if="matches.length" class="watch-results">
-        <button v-for="item in matches" :key="item.symbol" class="btn ghost small" type="button" @click="addSymbol(item.symbol)">
-          {{ item.name }} {{ item.base }}
-        </button>
-      </div>
-      <p v-else-if="query.trim()" class="quiet">没有匹配的现货，或已经在名单里。</p>
-      <ol class="watch-selected">
-        <li v-for="(symbol, index) in selected" :key="symbol">
-          <span>{{ symbolName(symbol) }} <small>{{ symbol.replace("USDT", "") }}</small></span>
-          <span class="watch-actions">
-            <button class="text-btn" type="button" :disabled="index === 0" @click="moveSymbol(index, -1)">上移</button>
-            <button class="text-btn" type="button" :disabled="index === selected.length - 1" @click="moveSymbol(index, 1)">下移</button>
-            <button class="text-btn" type="button" @click="removeSymbol(symbol)">移除</button>
-          </span>
-        </li>
-      </ol>
-      <button class="btn gold" type="submit" :disabled="saving || !selected.length">{{ saving ? "保存中…" : "保存名单" }}</button>
-    </form>
-  </section>
 
-  <section class="panel">
-    <div class="ssq-draw-head">
-      <h2>现货行情</h2>
-      <span class="quiet">{{ sourceLabel(snapshot?.source) }}</span>
-    </div>
-    <p class="quiet">按 USDT 计价。{{ snapshot?.updatedAt ? `更新于 ${formatTime(snapshot.updatedAt)}` : "正在等待第一笔价格…" }}</p>
-    <p v-if="error" class="banner">{{ error }}</p>
-    <p v-else-if="snapshot?.warning" class="banner">{{ snapshot.warning }}</p>
-    <div v-for="quote in snapshot?.quotes || []" :key="quote.symbol" class="price-row">
-      <div>
-        <strong>{{ quote.name }}</strong>
-        <span class="quiet">{{ quote.symbol.replace("USDT", "") }}</span>
+    <div class="bn-market">
+      <div class="bn-market-head">
+        <span>名称</span>
+        <span>最新价 / 涨跌幅</span>
       </div>
-      <div class="price-numbers">
-        <b>{{ formatPrice(quote.price) }}</b>
-        <span :class="changeClass(quote.changePercent)">{{ formatChange(quote.changePercent) }}</span>
+      <p v-if="error" class="bn-banner">{{ error }}</p>
+      <p v-else-if="snapshot?.warning" class="bn-banner warn">{{ snapshot.warning }}</p>
+      <div v-if="loadingFirst" class="bn-skeleton" aria-hidden="true">
+        <i /><i /><i /><i /><i /><i />
       </div>
+      <div v-else-if="!visibleQuotes.length" class="bn-empty">
+        <strong>暂无品种</strong>
+        <p>请超级管理员调整显示名单</p>
+      </div>
+      <button
+        v-for="quote in visibleQuotes"
+        :key="quote.symbol"
+        class="bn-row"
+        :class="flash[quote.symbol]"
+        type="button"
+        @click="openChart(quote)"
+      >
+        <div class="bn-row-name">
+          <strong>{{ pairLabel(quote).split("/")[0] }}</strong>
+          <span>{{ quote.name }} · USDT</span>
+        </div>
+        <div class="bn-row-price">
+          <b>{{ formatPrice(quote.price) }}</b>
+          <em :class="changeClass(quote.changePercent)">{{ formatChange(quote.changePercent) }}</em>
+        </div>
+      </button>
     </div>
-  </section>
-  <p class="quiet price-note">行情来自公开市场，仅供查看，非投资建议。</p>
+
+    <p class="bn-foot">行情来自币安公开接口，仅供查看</p>
+
+    <section v-if="session.user?.canManage" class="bn-admin">
+      <div class="bn-admin-head">
+        <h2>自选名单 · {{ TABS.find((item) => item.id === tab)?.label }}</h2>
+        <button type="button" @click="editing = !editing">{{ editing ? "收起" : "编辑" }}</button>
+      </div>
+      <p>当前分类最多 20 个，保存后全站共用。</p>
+      <p v-if="editorError" class="bn-banner">{{ editorError }}</p>
+      <form v-if="editing" @submit.prevent="saveWatch">
+        <input v-model="query" type="search" :placeholder="tab === 'stocks' ? '搜索 NVDA / 英伟达' : tab === 'metals' ? '搜索 XAUT / 黄金' : '搜索 BTC / 比特币'" autocomplete="off">
+        <div v-if="matches.length" class="bn-admin-results">
+          <button v-for="item in matches" :key="item.symbol" type="button" @click="addSymbol(item.symbol)">{{ item.name }} {{ item.base }}</button>
+        </div>
+        <p v-else-if="query.trim()" class="bn-hint">没有匹配项</p>
+        <ol class="bn-admin-list">
+          <li v-for="(symbol, index) in selected" :key="symbol">
+            <span>{{ symbolName(symbol) }} <small>{{ symbol.replace(/USDT$/, "") }}</small></span>
+            <span>
+              <button type="button" :disabled="index === 0" @click="moveSymbol(index, -1)">上</button>
+              <button type="button" :disabled="index === selected.length - 1" @click="moveSymbol(index, 1)">下</button>
+              <button type="button" @click="removeSymbol(symbol)">删</button>
+            </span>
+          </li>
+        </ol>
+        <button class="bn-save" type="submit" :disabled="saving || !selected.length">{{ saving ? "保存中…" : "保存" }}</button>
+      </form>
+    </section>
+  </div>
 </template>

@@ -1,7 +1,7 @@
 // 服务器只保留一条交易所行情连接，页面读这里的内存快照。
 // 不入库，也不接收任何下单或持仓信息。行情流连不上时，改拉币安的公开报价。
 // 显示哪些币由 setWatchlist 决定，默认是六个常见币。
-import { DEFAULT_WATCH, describeSymbol } from "./priceWatch.js";
+import { DEFAULT_WATCH, defaultWatchAll, describeSymbol } from "./priceWatch.js";
 
 const OKX_URL = "wss://ws.okx.com:8443/ws/v5/public";
 
@@ -105,6 +105,7 @@ export function priceSnapshot() {
       return {
         symbol: item.symbol,
         name: item.name,
+        category: item.category || "crypto",
         price: quote ? quote.price : null,
         changePercent: quote ? Math.round(quote.changePercent * 100) / 100 : null,
       };
@@ -281,5 +282,5 @@ export function resetPriceFeed() {
   retryMs = 30000;
   restEnabled = true;
   restMs = 5000;
-  setWatchlist(DEFAULT_WATCH);
+  setWatchlist(defaultWatchAll());
 }

@@ -11,7 +11,7 @@ import { hashPassword, randomPassword, verifyPassword } from "./password.js";
 import { countBets, directHit, DEFAULT_DEADLINE, DIRECT_PRIZE, linePrize, lineStake, normalizeDeadline, normalizeMultiple, normalizeSelection, upcomingWindow } from "./play.js";
 import { normalizePredictPickSettings, predictPickLimits } from "./predict.js";
 import { normalizeDefinition, presetRules } from "./rules.js";
-import { DEFAULT_WATCH } from "./priceWatch.js";
+import { DEFAULT_WATCH, DEFAULT_WATCH_BY_CATEGORY, PRICE_CATEGORIES, defaultWatchAll, isPriceCategory } from "./priceWatch.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -147,14 +147,18 @@ export function initDatabase() {
       PRIMARY KEY (user_id, lottery_code)
     );
     CREATE TABLE IF NOT EXISTS price_watch (
-      position INTEGER PRIMARY KEY,
-      symbol TEXT NOT NULL UNIQUE
+      category TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      symbol TEXT NOT NULL,
+      PRIMARY KEY (category, position),
+      UNIQUE (symbol)
     );
   `);
   ensureRolePlayColumn();
   ensureRoleOperateColumn();
   ensureRolePricesColumn();
   ensurePlayColumns();
+  ensurePriceWatchCategories();
   ensureColumn("users", "must_change_password", "must_change_password INTEGER NOT NULL DEFAULT 0");
   ensureColumn("users", "can_recommend", "can_recommend INTEGER NOT NULL DEFAULT 0");
   database.exec(`
@@ -203,6 +207,26 @@ function ensureRolePricesColumn() {
   if (columns.some((column) => column.name === "can_prices")) return;
   database.exec("ALTER TABLE roles ADD COLUMN can_prices INTEGER NOT NULL DEFAULT 0");
   database.exec("UPDATE roles SET can_prices = 1 WHERE is_admin = 1");
+}
+
+// 旧表只有 symbol；迁到按分类存储后，原名单归到加密货币，美股和贵金属仍用默认。
+function ensurePriceWatchCategories() {
+  const columns = database.prepare("PRAGMA table_info(price_watch)").all();
+  if (!columns.length || columns.some((column) => column.name === "category")) return;
+  const old = database.prepare("SELECT symbol FROM price_watch ORDER BY position").all();
+  database.exec(`
+    CREATE TABLE price_watch_new (
+      category TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      symbol TEXT NOT NULL,
+      PRIMARY KEY (category, position),
+      UNIQUE (symbol)
+    );
+  `);
+  const insert = database.prepare("INSERT INTO price_watch_new (category, position, symbol) VALUES ('crypto', ?, ?)");
+  old.forEach((row, index) => insert.run(index, row.symbol));
+  database.exec("DROP TABLE price_watch");
+  database.exec("ALTER TABLE price_watch_new RENAME TO price_watch");
 }
 
 function ensureColumn(table, name, definition) {
@@ -889,19 +913,59 @@ export function updateRolePlay(id, canPlay) {
   return updateRolePermissions(id, { canPlay });
 }
 
-// 没有保存过时用默认的 6 个。保存后全站按这个顺序显示。
-export function listPriceSymbols() {
-  const rows = database.prepare("SELECT symbol FROM price_watch ORDER BY position").all();
-  if (!rows.length) return [...DEFAULT_WATCH];
-  return rows.map((row) => row.symbol);
+function priceWatchHasCategoryColumn() {
+  return database.prepare("PRAGMA table_info(price_watch)").all().some((column) => column.name === "category");
 }
 
-export function savePriceSymbols(symbols) {
+// 没有保存过时用各类默认名单。保存后全站按分类顺序显示。
+export function listPriceSymbolsByCategory(category) {
+  if (!isPriceCategory(category)) return [];
+  if (!priceWatchHasCategoryColumn()) {
+    if (category !== "crypto") return [...DEFAULT_WATCH_BY_CATEGORY[category]];
+    const rows = database.prepare("SELECT symbol FROM price_watch ORDER BY position").all();
+    return rows.length ? rows.map((row) => row.symbol) : [...DEFAULT_WATCH];
+  }
+  const rows = database.prepare("SELECT symbol FROM price_watch WHERE category = ? ORDER BY position").all(category);
+  // 该分类还没保存过时回落默认，避免美股/贵金属空白。
+  if (rows.length) return rows.map((row) => row.symbol);
+  return [...DEFAULT_WATCH_BY_CATEGORY[category]];
+}
+
+export function listPriceSymbols() {
+  if (!priceWatchHasCategoryColumn()) {
+    const rows = database.prepare("SELECT symbol FROM price_watch ORDER BY position").all();
+    if (!rows.length) return defaultWatchAll();
+    return [
+      ...rows.map((row) => row.symbol),
+      ...DEFAULT_WATCH_BY_CATEGORY.stocks,
+      ...DEFAULT_WATCH_BY_CATEGORY.metals,
+    ];
+  }
+  return PRICE_CATEGORIES.flatMap((item) => listPriceSymbolsByCategory(item.id));
+}
+
+export function listPriceWatchLists() {
+  return Object.fromEntries(PRICE_CATEGORIES.map((item) => [item.id, listPriceSymbolsByCategory(item.id)]));
+}
+
+export function savePriceSymbols(symbols, category = "crypto") {
+  if (!isPriceCategory(category)) {
+    const error = new Error("没有这个行情分类");
+    error.status = 400;
+    throw error;
+  }
+  ensurePriceWatchCategories();
   database.exec("BEGIN");
   try {
-    database.prepare("DELETE FROM price_watch").run();
-    const insert = database.prepare("INSERT INTO price_watch (position, symbol) VALUES (?, ?)");
-    symbols.forEach((symbol, index) => insert.run(index, symbol));
+    if (!priceWatchHasCategoryColumn()) {
+      database.prepare("DELETE FROM price_watch").run();
+      const insert = database.prepare("INSERT INTO price_watch (position, symbol) VALUES (?, ?)");
+      symbols.forEach((symbol, index) => insert.run(index, symbol));
+    } else {
+      database.prepare("DELETE FROM price_watch WHERE category = ?").run(category);
+      const insert = database.prepare("INSERT INTO price_watch (category, position, symbol) VALUES (?, ?, ?)");
+      symbols.forEach((symbol, index) => insert.run(category, index, symbol));
+    }
     database.exec("COMMIT");
   } catch (error) {
     database.exec("ROLLBACK");

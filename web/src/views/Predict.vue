@@ -232,8 +232,10 @@ function setSection(id) {
 </script>
 
 <template>
-  <header class="page-hero predict-lottery">
-    <p class="lede">先选彩种。本期号码、专家推荐、存档核对、向前回测都会换成这个彩种。</p>
+  <header class="page-hero predict-lottery report-head">
+    <p class="report-kicker">预测报告</p>
+    <h1 class="report-title">{{ lotteryName || "选择彩种" }}</h1>
+    <p class="lede">近 {{ n }} 期加权 · 每位 {{ k || "默认" }} 个号。切换彩种后，本期号码、专家、存档与回测一并跟随。</p>
     <div class="lottery-switch" role="group" aria-label="彩种">
       <button
         v-for="item in LOTTERIES"
@@ -249,9 +251,8 @@ function setSection(id) {
   <p v-if="error && section !== 'backtest'" class="banner">{{ error }}</p>
   <SectionTabs :tabs="SECTIONS" :model-value="section" @update:model-value="setSection" />
   <template v-if="section === 'picks'">
-  <p v-if="!lotteryReady" class="quiet">正在读取{{ lotteryName }}…</p>
+  <div v-if="!lotteryReady" class="state-box state-loading"><strong>正在读取{{ lotteryName }}</strong><p>稍候整理本期号码</p></div>
   <template v-else>
-  <p class="quiet">近 {{ n }} 期加权排序 · 每位 {{ k || "默认" }} 个。历史排序仅供参考，不代表提高中奖概率。</p>
   <section class="panel predict-controls">
     <details class="fold predict-options"><summary>设置 · 近 {{ n }} 期 · 每位 {{ k || "默认" }} 个</summary>
     <div class="range-row"><span>近</span><input v-model="rangeText" inputmode="numeric" aria-label="统计期数" @change="commitRange" /><span>期</span></div>
@@ -284,7 +285,7 @@ function setSection(id) {
   <template v-if="data?.window">
     <section class="predict-block">
       <h2>复式推荐</h2>
-      <article v-if="data.joint?.compound" class="panel compound-pick">
+      <article v-if="data.joint?.compound" class="panel compound-pick emphasis">
         <h2>综合复式 · {{ data.joint.compound.bets }} 注</h2>
         <p class="compound">{{ compoundLine(data.joint.compound) }}</p>
       </article>
@@ -295,9 +296,9 @@ function setSection(id) {
     </section>
     <section class="predict-block">
       <h2>直选结果</h2>
-      <p class="hint">综合直选与冷热直选。号码为历史排序结果，不代表提高中奖概率。</p>
+      <p class="hint">号码为历史排序结果，不代表提高中奖概率。</p>
       <div class="predict-tickets">
-        <article v-for="item in data.joint?.directs || []" :key="item.name + item.digits.join('')" class="panel predict-ticket"><h2>{{ item.name }}</h2><Balls :digits="item.digits" /><p class="quiet">{{ item.parity }} · 和值 {{ item.sum }} · 跨度 {{ item.span }}<template v-if="item.seen"> · 近窗出现过</template></p></article>
+        <article v-for="item in data.joint?.directs || []" :key="item.name + item.digits.join('')" class="panel predict-ticket emphasis"><h2>{{ item.name }}</h2><Balls :digits="item.digits" /><p class="quiet">{{ item.parity }} · 和值 {{ item.sum }} · 跨度 {{ item.span }}<template v-if="item.seen"> · 近窗出现过</template></p></article>
         <article v-for="item in data.directs || []" :key="`hot-${item.name}`" class="panel predict-ticket"><h2>冷热 · {{ item.name }}</h2><Balls :digits="item.digits" /><p class="quiet">{{ item.digits.join("") }}</p></article>
       </div>
     </section>
@@ -339,7 +340,7 @@ function setSection(id) {
   </template>
   </template>
 
-  <p v-else-if="section === 'experts' && !lotteryReady" class="quiet">正在读取{{ lotteryName }}…</p>
+  <div v-else-if="section === 'experts' && !lotteryReady" class="state-box state-loading"><strong>正在读取{{ lotteryName }}</strong><p>稍候载入专家推荐</p></div>
   <ExpertBoard
     v-else-if="section === 'experts'"
     :lottery="data?.lottery"
@@ -351,7 +352,7 @@ function setSection(id) {
     @save="saveExpert"
   />
 
-  <p v-else-if="section === 'archive' && !lotteryReady" class="quiet">正在读取{{ lotteryName }}…</p>
+  <div v-else-if="section === 'archive' && !lotteryReady" class="state-box state-loading"><strong>正在读取{{ lotteryName }}</strong><p>稍候载入存档核对</p></div>
   <template v-else-if="section === 'archive'">
     <section v-if="currentArchive" class="panel archive-card">
       <h2>本期存档 · {{ currentArchive.archive.basedIssue }} 期后</h2>
@@ -364,7 +365,7 @@ function setSection(id) {
       <p v-if="currentArchive.differs && session.user?.canOperate" class="hint">当前页面和存档不一致。覆盖后，今晚核对按现在这份。</p>
       <button v-if="session.user?.canOperate" class="btn gold" type="button" :disabled="replacing" @click="replaceForecast">用当前预测覆盖</button>
     </section>
-    <p v-else class="quiet">还没有本期存档。</p>
+    <div v-else class="state-box"><strong>还没有本期存档</strong><p>同步到当日开奖后，会自动留下下一期预测。</p></div>
     <section v-if="drawnChecks().length" class="panel predict-block">
       <h2>开奖核对 · 综合复式 {{ rate((item) => item.grade.jointCompound) }} · 热号复式 {{ rate((item) => item.grade.hotCompound) }} · 冷号复式 {{ rate((item) => item.grade.coldCompound) }}</h2>
       <p class="hint">综合复式 {{ rate((item) => item.grade.jointCompound) }} · 热号复式 {{ rate((item) => item.grade.hotCompound) }} · 冷号复式 {{ rate((item) => item.grade.coldCompound) }} · 综合直选 {{ rate((item) => item.grade.jointDirects.length) }} · 冷热直选 {{ rate((item) => item.grade.hotDirects.length) }}</p>
@@ -407,10 +408,10 @@ function setSection(id) {
         </table>
       </div>
     </section>
-    <section v-else class="panel archive-card">
-      <h2>开奖核对</h2>
-      <p class="quiet">还没有可核对的存档。下一期开出并点同步之后，这里会列出综合、冷热各套规则中没中。</p>
-    </section>
+    <div v-else class="state-box">
+      <strong>还没有可核对的存档</strong>
+      <p>下一期开出并同步之后，这里会列出综合、冷热各套规则的核对结果。</p>
+    </div>
   </template>
 
   <Backtest v-else-if="section === 'backtest'" embedded :lottery-code="lottery" />

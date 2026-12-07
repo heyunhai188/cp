@@ -26,6 +26,7 @@ const {
   initDatabase,
   listPlayOrders,
   listPriceSymbols,
+  listPriceSymbolsByCategory,
   listRoles,
   listUsers,
   updateRolePermissions,
@@ -120,10 +121,13 @@ test("price permission stays off until it is enabled for that role", () => {
 });
 
 test("the shared price list stays on the default coins until it is saved", () => {
-  assert.deepEqual(listPriceSymbols(), ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"]);
-  assert.deepEqual(savePriceSymbols(["LTCUSDT", "BTCUSDT"]), ["LTCUSDT", "BTCUSDT"]);
-  assert.deepEqual(listPriceSymbols(), ["LTCUSDT", "BTCUSDT"]);
-  savePriceSymbols(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"]);
+  assert.deepEqual(listPriceSymbolsByCategory("crypto"), ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"]);
+  assert.ok(listPriceSymbols().includes("NVDABUSDT"));
+  assert.ok(listPriceSymbols().includes("XAUTUSDT"));
+  assert.deepEqual(savePriceSymbols(["LTCUSDT", "BTCUSDT"], "crypto"), ["LTCUSDT", "BTCUSDT"]);
+  assert.deepEqual(listPriceSymbolsByCategory("crypto"), ["LTCUSDT", "BTCUSDT"]);
+  assert.ok(listPriceSymbolsByCategory("stocks").includes("NVDABUSDT"));
+  savePriceSymbols(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"], "crypto");
 });
 
 test("deleting a user removes that user's play orders", () => {

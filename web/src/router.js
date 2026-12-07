@@ -14,6 +14,7 @@ import PlayAdmin from "./views/PlayAdmin.vue";
 import Manage from "./views/Manage.vue";
 import SsqCheck from "./views/SsqCheck.vue";
 import Prices from "./views/Prices.vue";
+import PriceChart from "./views/PriceChart.vue";
 
 function safeNext(value) {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) return "/";
@@ -36,6 +37,7 @@ export const router = createRouter({
         // 核对：任意登录用户。行情：需要 canPrices，否则守卫送回首页。
         { path: "ssq", component: SsqCheck, meta: { title: "双色球核对" } },
         { path: "prices", component: Prices, meta: { title: "行情", prices: true } },
+        { path: "prices/:symbol", component: PriceChart, meta: { title: "K线", prices: true } },
         { path: "play", component: Play, meta: { title: "模拟试玩", play: true } },
         { path: "orders", component: Orders, meta: { title: "模拟订单", play: true } },
         { path: "mine", component: Mine, meta: { title: "我的" } },

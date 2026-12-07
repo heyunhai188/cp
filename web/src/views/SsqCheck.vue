@@ -191,24 +191,24 @@ onMounted(() => {
 </script>
 
 <template>
-  <p class="ssq-notice">{{ DISCLAIMER }}</p>
-
-  <section class="panel">
+  <section class="panel ssq-scan-panel emphasis">
+    <p class="report-kicker">双色球核对</p>
     <h2>拍摄或选择照片</h2>
-    <p class="quiet">先识别二维码。二维码里没有期号和号码时，再识别票面上的文字。识别结果可以修改。</p>
+    <p class="quiet">先识二维码；没有号码时再读票面文字。结果可改，图片只在本机处理。</p>
     <div class="actions">
-      <button class="btn gold" type="button" :disabled="scanning" @click="cameraInput?.click()">拍摄票面</button>
+      <button class="btn gold" type="button" :disabled="scanning" @click="cameraInput?.click()">{{ scanning ? "识别中…" : "拍摄票面" }}</button>
       <button class="btn ghost" type="button" :disabled="scanning" @click="albumInput?.click()">从相册选择</button>
     </div>
     <input ref="cameraInput" class="ssq-file" type="file" accept="image/*" capture="environment" aria-hidden="true" tabindex="-1" @change="onFile">
     <input ref="albumInput" class="ssq-file" type="file" accept="image/*" aria-hidden="true" tabindex="-1" @change="onFile">
     <p v-if="scanNote" class="quiet">{{ scanNote }}</p>
-    <div v-if="scanWarnings.length" class="banner">
+    <div v-if="scanWarnings.length" class="banner warn">
       <ul class="ssq-warnings">
         <li v-for="(item, index) in scanWarnings" :key="index">{{ item }}</li>
       </ul>
     </div>
   </section>
+  <p class="ssq-notice">{{ DISCLAIMER }}</p>
 
   <form class="panel" @submit.prevent="onCheck">
     <h2>手动填写</h2>
@@ -252,10 +252,12 @@ onMounted(() => {
   <section class="panel">
     <div class="ssq-draw-head">
       <h2>开奖数据</h2>
-      <button class="btn ghost small" type="button" :disabled="loadingDraws" @click="refreshDraws(true)">更新开奖</button>
+      <button class="btn ghost small" type="button" :disabled="loadingDraws" @click="refreshDraws(true)">{{ loadingDraws ? "更新中…" : "更新开奖" }}</button>
     </div>
     <p class="quiet">{{ updatedLabel }}。最近约 100 期，保存在本机，不含你的号码。</p>
-    <p v-if="drawState.warning" class="banner">{{ drawState.warning }}</p>
+    <div v-if="loadingDraws && !drawState.draws.length" class="state-box state-loading"><strong>正在读取开奖</strong><p>公开开奖只作核对参考</p></div>
+    <div v-else-if="!drawState.draws.length" class="state-box"><strong>还没有开奖数据</strong><p>点「更新开奖」拉取最近约 100 期。</p></div>
+    <p v-if="drawState.warning" class="banner warn">{{ drawState.warning }}</p>
   </section>
 
   <section v-if="results" class="panel">
@@ -268,11 +270,16 @@ onMounted(() => {
         <span class="ssq-plus">+</span>
         <span class="ssq-ball blue">{{ pad(results.draw.blue) }}</span>
       </div>
-      <article v-for="(row, index) in results.rows" :key="index" class="ssq-result">
+      <article
+        v-for="(row, index) in results.rows"
+        :key="index"
+        class="ssq-result"
+        :class="{ 'win-row': row.ok && row.level, 'lose-row': row.ok && !row.level }"
+      >
         <div class="ssq-bet-head">
           <span>第 {{ index + 1 }} 注</span>
-          <strong v-if="row.ok" class="ssq-prize" :class="row.level ? 'win' : 'lose'">{{ prizeLabel(row) }}</strong>
-          <strong v-else class="ssq-prize lose">未核对</strong>
+          <strong v-if="row.ok" class="ssq-grade" :class="row.level ? 'win' : 'lose'">{{ prizeLabel(row) }}</strong>
+          <strong v-else class="ssq-grade lose">未核对</strong>
         </div>
         <p v-if="row.ok" class="quiet">命中 {{ row.redHit }} 个红球，蓝球{{ row.blueHit ? "命中" : "未中" }}</p>
         <div v-if="row.ok" class="ssq-balls">
@@ -280,10 +287,10 @@ onMounted(() => {
             v-for="(number, ballIndex) in row.reds"
             :key="`${number}-${ballIndex}`"
             class="ssq-ball red"
-            :class="{ miss: !row.hitReds.includes(number) }"
+            :class="{ miss: !row.hitReds.includes(number), 'hit-glow': row.hitReds.includes(number) }"
           >{{ pad(number) }}</span>
           <span class="ssq-plus">+</span>
-          <span class="ssq-ball blue" :class="{ miss: !row.blueHit }">{{ pad(row.blue) }}</span>
+          <span class="ssq-ball blue" :class="{ miss: !row.blueHit, 'hit-glow': row.blueHit }">{{ pad(row.blue) }}</span>
         </div>
         <ul v-else class="ssq-warnings">
           <li v-for="(item, warningIndex) in row.warnings" :key="warningIndex">{{ item }}</li>

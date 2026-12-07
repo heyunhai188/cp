@@ -63,14 +63,15 @@
 
 字段：`id`（主键）、`name`（唯一名称）、`is_admin`（超级管理员角色标记）、`built_in`（内置角色标记）、`created_at`、`can_play`（模拟试玩权限）、`can_operate`（网站数据操作权限）、`can_prices`（行情页权限）。`can_play`、`can_operate`、`can_prices` 是对旧库的迁移字段；缺列时启动会补上。补 `can_prices` 时只给 `is_admin = 1` 的角色打开，其它角色默认关闭，要在用户管理里单独开。会话里的 `canPrices` / `canPlay` / `canOperate` 对超级管理员始终为真。唯一索引 `idx_roles_single_superadmin` 保证最多一个超级管理员角色；账号创建接口不允许把用户分配给该角色。
 
-### `price_watch`：全站行情显示名单
+### `price_watch`：按分类的全站行情显示名单
 
 | 字段 | 含义 |
 | --- | --- |
-| `position` | 显示顺序，从 0 起；主键 |
-| `symbol` | 币安现货交易对，如 `BTCUSDT`；唯一 |
+| `category` | 分类：`crypto`（加密货币）、`stocks`（美股代币）、`metals`（贵金属） |
+| `position` | 该分类内显示顺序，从 0 起 |
+| `symbol` | 币安现货交易对，如 `BTCUSDT`、`NVDABUSDT`、`XAUTUSDT` |
 
-表为空时，服务用默认六币：BTC、ETH、BNB、SOL、XRP、DOGE。超级管理员在行情页保存后写入这张表；最多 20 个。实时报价不写库，只在 `src/prices.js` 的内存里。分区清理目前不删这张表。
+主键是 `(category, position)`；`symbol` 全局唯一。旧库若只有 `position` + `symbol`，启动时会迁到带 `category` 的新表，原有行归入 `crypto`。某一分类没有记录时，用该分类默认名单：加密货币为 BTC / ETH / BNB / SOL / XRP / DOGE；美股为若干 `*B` 代币；贵金属为 XAUT、PAXG。超级管理员在行情页按当前分类保存后写入；每类最多 20 个。实时报价与 K 线不写库：报价在 `src/prices.js` 内存里，K 线每次经 `src/priceKlines.js` 向币安公开接口拉取。分区清理目前不删这张表。
 
 ### `users`：用户账号与试玩余额
 
@@ -93,7 +94,8 @@
 ## 不入库的数据
 
 - **双色球开奖**：`src/ssqDraws.js` 内存缓存约 10 分钟；浏览器另有 `localStorage` 键 `ssq-draws-v1`（约 6 小时）。用户票面、二维码原文、投注号码只在浏览器内存里，请求里不带这些内容。
-- **虚拟货币报价**：`src/prices.js` 内存快照；币安现货目录在 `src/priceWatch.js` 约缓存 1 小时。名单顺序才写 `price_watch`。
+- **行情报价**：`src/prices.js` 内存快照；币安现货目录在 `src/priceWatch.js` 约缓存 1 小时。名单顺序才写 `price_watch`。
+- **K 线与 24 小时 ticker**：`GET /api/prices/klines` 即时转发币安公开接口，进程内不长期缓存、不写库。
 - **其它**：回测结果缓存、登录验证码、登录失败计数在 `server.js` 进程内，重启即清空。
 
 ## 后台分区清理与建议顺序
@@ -109,4 +111,4 @@
 
 各分区可独立使用，不必每次都依照完整顺序。执行前请核对确认弹框中的影响说明；不可撤销的数据建议先备份 `data/app.sqlite`。
 
-`price_watch` 不在上述分区里。要改行情币种，用行情页的「调整」；要清掉自定义名单并回到默认六币，可在库里清空该表后重启服务，或在行情页重新保存默认名单。
+`price_watch` 不在上述分区里。要改行情品种，用行情页各分类下的「调整」；要清掉自定义名单并回到分类默认，可在库里清空该表后重启服务，或在行情页按分类重新保存默认名单。

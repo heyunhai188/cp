@@ -3,7 +3,7 @@
 import { ref } from "vue";
 import { request } from "../api.js";
 import { session } from "../session.js";
-import { applyTheme, THEMES, themeStorageKey } from "../theme.js";
+import { applyTheme, DEFAULT_THEME, THEMES, themeStorageKey } from "../theme.js";
 
 const oldPassword = ref("");
 const newPassword = ref("");
@@ -11,7 +11,7 @@ const again = ref("");
 const message = ref("");
 const error = ref("");
 const saving = ref(false);
-const activeTheme = ref(document.documentElement.dataset.theme || "classic");
+const activeTheme = ref(document.documentElement.dataset.theme || DEFAULT_THEME);
 
 function chooseTheme(theme) {
   activeTheme.value = applyTheme(theme.id);
@@ -82,9 +82,12 @@ async function changePassword() {
   </form>
   <section class="panel">
     <h2>页面主题</h2>
+    <p class="quiet">只保存在这台设备上的当前账号，换机不会带走。</p>
     <div class="theme-choices">
       <button v-for="theme in THEMES" :key="theme.id" class="theme-option" :class="{ selected: activeTheme === theme.id }" type="button" @click="chooseTheme(theme)">
-        <i :style="{ background: theme.swatch }"></i><span><b>{{ theme.name }}</b><small>{{ theme.note }}</small></span><em v-if="activeTheme === theme.id">✓</em>
+        <i :style="{ background: theme.swatch }" aria-hidden="true"></i>
+        <span><b>{{ theme.name }}</b><small>{{ theme.note }}</small></span>
+        <em v-if="activeTheme === theme.id" aria-label="已选中">✓</em>
       </button>
     </div>
   </section>
