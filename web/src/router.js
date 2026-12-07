@@ -1,3 +1,4 @@
+// 页面路由。meta.public 免登录；meta.play / meta.prices / meta.manage 按账号能力拦截。
 import { createRouter, createWebHistory } from "vue-router";
 import { loadSession, session } from "./session.js";
 import AppShell from "./components/AppShell.vue";
@@ -32,6 +33,7 @@ export const router = createRouter({
         { path: "predict", component: Predict, meta: { title: "号码预测" } },
         { path: "backtest", redirect: (to) => ({ path: "/predict", query: { ...to.query, tab: "backtest" } }) },
         { path: "query", component: Query, meta: { title: "开奖查询" } },
+        // 核对：任意登录用户。行情：需要 canPrices，否则守卫送回首页。
         { path: "ssq", component: SsqCheck, meta: { title: "双色球核对" } },
         { path: "prices", component: Prices, meta: { title: "行情", prices: true } },
         { path: "play", component: Play, meta: { title: "模拟试玩", play: true } },

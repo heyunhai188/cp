@@ -1,4 +1,6 @@
 <script setup>
+// 行情页。有 canPrices 才能进；名单由超级管理员在本页调整，全站共用。
+// 价格只读本站 /api/prices，浏览器不直连交易所。
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { request } from "../api.js";
 import { session } from "../session.js";
@@ -13,6 +15,7 @@ const saving = ref(false);
 const editorError = ref("");
 let timer = null;
 
+// 搜索结果最多给 20 条，避免币安上千个现货一次铺开。
 const matches = computed(() => {
   const text = query.value.trim().toLowerCase();
   if (!text) return [];
@@ -33,6 +36,7 @@ async function load() {
   }
 }
 
+// 币种目录和当前名单只给超级管理员拉，普通有行情权限的账号只看价格。
 async function loadCatalog() {
   if (!session.user?.canManage) return;
   try {
@@ -68,6 +72,7 @@ function moveSymbol(index, step) {
   selected.value = copy;
 }
 
+// 保存后服务端会改库并重新订阅；返回里已带最新快照，不必再等下一轮轮询。
 async function saveWatch() {
   saving.value = true;
   editorError.value = "";
@@ -91,6 +96,7 @@ async function saveWatch() {
   }
 }
 
+// 切到后台就停，省流量；回到前台立刻补一次。
 function tick() {
   if (document.hidden) return;
   load();

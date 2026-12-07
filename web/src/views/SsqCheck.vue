@@ -1,4 +1,6 @@
 <script setup>
+// 双色球单式核对。识别和判奖都在浏览器里完成；只向本站要公开开奖。
+// 票面图片、二维码原文和投注号码不上传，也不写入本地存储。
 import { computed, onMounted, ref } from "vue";
 import { request } from "../api.js";
 import { scanTicketImage } from "../ssqScan.js";

@@ -166,6 +166,7 @@ async function togglePlay(role) {
   }
 }
 
+// 只改 canPrices，不影响该角色的试玩开关。超级管理员角色卡片上没有这个按钮。
 async function togglePrices(role) {
   error.value = "";
   try {

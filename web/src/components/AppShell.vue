@@ -10,6 +10,7 @@ const route = useRoute();
 const router = useRouter();
 const title = computed(() => route.meta.title || "开奖统计");
 const showBack = computed(() => route.path !== "/");
+// 底栏：有试玩权限时用「试玩」换掉「查询」；「核对」固定显示；行情只在「我的」里进。
 const tabs = computed(() => {
   const items = [
     { to: "/", label: "首页", icon: HomeOutline },

@@ -111,6 +111,7 @@ const beijingClock = new Intl.DateTimeFormat("en-CA", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 });
 initDatabase();
+// 先读库里的行情名单，再连上游；名单为空时 setWatchlist 会落到默认六币。
 setWatchlist(listPriceSymbols());
 startPriceFeed();
 for (const lottery of listOfficialLotteries()) {

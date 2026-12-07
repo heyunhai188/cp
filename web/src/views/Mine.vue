@@ -1,4 +1,5 @@
 <script setup>
+// 我的：改密码、换主题；有行情权限时显示「行情」入口，超级管理员另有管理中心。
 import { ref } from "vue";
 import { request } from "../api.js";
 import { session } from "../session.js";

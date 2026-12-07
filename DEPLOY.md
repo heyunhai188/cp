@@ -14,6 +14,8 @@
 
 Node 服务运行时会自行执行每日自动同步，不需要另设 cron：北京时间 21:30–22:30 每 5 分钟检查一次。某个彩种要等官网最新一期的开奖日是当天，才算完成并停止；管理中心可查看各彩种状态。同步成功后，以及每次启动时，三个官方彩种只保留最新 500 期，并补最近 15 期里缺失的预测存档。自开3D的开奖在 `self_draws`，不参与这两步。systemd 必须保持服务运行。
 
+服务还需要能访问外网：福彩官网（3D 同步与双色球开奖）、体彩官网（排列三 / 排列五）、币安与 OKX（行情；连不上行情流时会改用币安 HTTPS 报价）。双色球核对页的 OCR 在浏览器本地跑，首次可能从 jsDelivr 下载识别模型；站点的内容安全策略已允许该域名，票面图片本身不会上传到服务器。
+
 ## 1. 防火墙
 
 在轻量服务器控制台的防火墙里放行 **22、80、443**。不要放行 3840。
@@ -129,7 +131,7 @@ nginx -t && systemctl reload nginx
 
 备案完成前，用 IP 访问做测试。正式给别人用时再上 HTTPS。可以用阿里云免费证书，或在服务器上用 Certbot 申请 Let's Encrypt，让 Nginx 监听 443，并继续转发到 `127.0.0.1:3840`。仅在 HTTPS 的 Nginx 站点配置中添加 `add_header Strict-Transport-Security "max-age=31536000" always;`，不要在 HTTP/IP 测试站点添加。
 
-应用会发送防点击劫持、MIME 嗅探、内容安全策略和搜索引擎禁止索引响应头，`/robots.txt` 也禁止爬虫抓取。需要额外的 Nginx 入口限流时，可在 `/etc/nginx/nginx.conf` 的 `http {}` 内添加 `limit_req_zone $binary_remote_addr zone=cp_login:10m rate=10r/m;`，并在站点配置中为 `/api/login` 增加 `limit_req zone=cp_login burst=5 nodelay;`。应用自身的账号/IP 限流仍会继续生效。
+应用会发送防点击劫持、MIME 嗅探、内容安全策略和搜索引擎禁止索引响应头，`/robots.txt` 也禁止爬虫抓取。内容安全策略允许本站脚本与 wasm、`blob:` Worker，以及从 `https://cdn.jsdelivr.net` 拉取 OCR 相关资源；不要用 Nginx 把这些头覆盖成更严的版本，否则核对页的文字识别会失败。需要额外的 Nginx 入口限流时，可在 `/etc/nginx/nginx.conf` 的 `http {}` 内添加 `limit_req_zone $binary_remote_addr zone=cp_login:10m rate=10r/m;`，并在站点配置中为 `/api/login` 增加 `limit_req zone=cp_login burst=5 nodelay;`。应用自身的账号/IP 限流仍会继续生效。
 
 ## 以后更新
 
