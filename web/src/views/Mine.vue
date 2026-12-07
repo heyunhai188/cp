@@ -52,14 +52,16 @@ async function changePassword() {
     <div class="mine-permissions" aria-label="当前账号权限">
       <span>{{ session.user?.canManage ? "超级管理员" : session.user?.canOperate ? "可操作数据" : "只读查看" }}</span>
       <span>{{ session.user?.canPlay ? "可模拟试玩" : "无试玩权限" }}</span>
+      <span v-if="session.user?.canPrices">可查看行情</span>
     </div>
   </header>
   <section v-if="session.user?.mustChangePassword" class="panel password-required" role="status">
     <strong>请先设置新密码</strong>
     <p>这是管理员提供的一次性临时密码。修改完成前，其他页面和操作暂不可用。</p>
   </section>
-  <nav v-if="!session.user?.mustChangePassword && session.user?.canManage" class="mine-list">
-    <RouterLink to="/manage">管理中心</RouterLink>
+  <nav v-if="!session.user?.mustChangePassword && (session.user?.canManage || session.user?.canPrices)" class="mine-list">
+    <RouterLink v-if="session.user?.canPrices" to="/prices">行情</RouterLink>
+    <RouterLink v-if="session.user?.canManage" to="/manage">管理中心</RouterLink>
   </nav>
   <form class="panel" @submit.prevent="changePassword">
     <h2>{{ session.user?.mustChangePassword ? "设置新密码" : "修改密码" }}</h2>

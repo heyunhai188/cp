@@ -44,6 +44,7 @@ import {
   playPrizesFor,
   queuePlaySettlement,
   listRoles,
+  listPriceSymbols,
   listRules,
   listUsers,
   listExpertPicks,
@@ -57,6 +58,7 @@ import {
   saveForecast,
   savePredictPickSettings,
   savePlayDeadlines,
+  savePriceSymbols,
   selfPlayBoard,
   SESSION_TTL_SECONDS,
   setPlayBalance,
@@ -64,7 +66,7 @@ import {
   setUserRecommend,
   takeInitialAdmin,
   updateRule,
-  updateRolePlay,
+  updateRolePermissions,
 } from "./src/db.js";
 import { expertBoard, expertWindowSize, normalizeExpertPick } from "./src/expert.js";
 import { checkedForecasts, markLatestForecast } from "./src/forecastCheck.js";
@@ -79,6 +81,8 @@ import { presentDraw, summarize } from "./src/stats.js";
 import { officialDrawIsToday } from "./src/sync.js";
 import { syncDraws } from "./src/syncDraws.js";
 import { loadSsqDraws } from "./src/ssqDraws.js";
+import { priceSnapshot, restartPriceFeed, setWatchlist, startPriceFeed } from "./src/prices.js";
+import { loadSpotCatalog, normalizeWatchlist } from "./src/priceWatch.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
 const webDir = path.join(root, "web", "dist");
@@ -107,6 +111,8 @@ const beijingClock = new Intl.DateTimeFormat("en-CA", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 });
 initDatabase();
+setWatchlist(listPriceSymbols());
+startPriceFeed();
 for (const lottery of listOfficialLotteries()) {
   const kept = retainNewestDraws(lottery.code, 500);
   if (kept.removed) console.log(`[开奖保留] ${lottery.name} 删除最旧 ${kept.removed} 期，保留最新 ${kept.remaining} 期`);
@@ -900,6 +906,44 @@ const server = http.createServer(async (request, response) => {
       send(response, 200, account);
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/prices") {
+      if (!account.canPrices) {
+        send(response, 403, { error: "没有行情权限" });
+        return;
+      }
+      send(response, 200, priceSnapshot());
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/prices/catalog") {
+      if (!account.canManage) {
+        send(response, 403, { error: "只有超级管理员可以调整显示的币种" });
+        return;
+      }
+      try {
+        send(response, 200, { symbols: await loadSpotCatalog(), selected: listPriceSymbols() });
+      } catch (error) {
+        send(response, 502, { error: error.message || "暂时读不到币安的币种列表" });
+      }
+      return;
+    }
+    if (request.method === "PUT" && url.pathname === "/api/prices/watch") {
+      if (!account.canManage) {
+        send(response, 403, { error: "只有超级管理员可以调整显示的币种" });
+        return;
+      }
+      try {
+        const body = await readJson(request);
+        const catalog = await loadSpotCatalog();
+        const symbols = normalizeWatchlist(body.symbols, new Set(catalog.map((item) => item.symbol)));
+        savePriceSymbols(symbols);
+        setWatchlist(symbols);
+        restartPriceFeed();
+        send(response, 200, { symbols, ...priceSnapshot() });
+      } catch (error) {
+        send(response, error.status || 502, { error: error.message || "币种没有保存" });
+      }
+      return;
+    }
     if (request.method === "PUT" && url.pathname === "/api/me/password") {
       const body = await readJson(request);
       changePassword(account.id, body.oldPassword, body.newPassword, readCookie(request, "session"));
@@ -918,7 +962,10 @@ const server = http.createServer(async (request, response) => {
     const roleMatch = url.pathname.match(/^\/api\/admin\/roles\/(\d+)$/);
     if (roleMatch && request.method === "PUT") {
       const body = await readJson(request);
-      send(response, 200, { role: updateRolePlay(Number(roleMatch[1]), Boolean(body.canPlay)) });
+      const patch = {};
+      if (Object.hasOwn(body, "canPlay")) patch.canPlay = Boolean(body.canPlay);
+      if (Object.hasOwn(body, "canPrices")) patch.canPrices = Boolean(body.canPrices);
+      send(response, 200, { role: updateRolePermissions(Number(roleMatch[1]), patch) });
       return;
     }
     if (roleMatch && request.method === "DELETE") {

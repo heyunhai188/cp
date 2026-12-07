@@ -778,6 +778,21 @@ th { color: var(--purple-deep); }
 .ssq-warnings { margin: 0; padding-left: 1.1em; }
 .ssq-warnings li + li { margin-top: 4px; }
 .banner .ssq-warnings { color: inherit; }
+.price-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
+.price-row .quiet { display: block; }
+.price-numbers { text-align: right; }
+.price-numbers b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.price-numbers span { font-size: 13px; font-variant-numeric: tabular-nums; }
+.price-numbers .up { color: #c1282e; }
+.price-numbers .down { color: #167458; }
+.price-numbers .flat { color: var(--muted); }
+.price-note { margin: 4px 2px 12px; }
+.watch-results { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.watch-selected { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.watch-selected li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.watch-selected small { color: var(--muted); }
+.watch-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.watch-actions .text-btn:disabled { opacity: 0.35; }
 
 html { scroll-behavior: smooth; scroll-padding-top: calc(var(--bar) + 16px); }
 

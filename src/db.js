@@ -11,6 +11,7 @@ import { hashPassword, randomPassword, verifyPassword } from "./password.js";
 import { countBets, directHit, DEFAULT_DEADLINE, DIRECT_PRIZE, linePrize, lineStake, normalizeDeadline, normalizeMultiple, normalizeSelection, upcomingWindow } from "./play.js";
 import { normalizePredictPickSettings, predictPickLimits } from "./predict.js";
 import { normalizeDefinition, presetRules } from "./rules.js";
+import { DEFAULT_WATCH } from "./priceWatch.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -145,9 +146,14 @@ export function initDatabase() {
       prize INTEGER NOT NULL,
       PRIMARY KEY (user_id, lottery_code)
     );
+    CREATE TABLE IF NOT EXISTS price_watch (
+      position INTEGER PRIMARY KEY,
+      symbol TEXT NOT NULL UNIQUE
+    );
   `);
   ensureRolePlayColumn();
   ensureRoleOperateColumn();
+  ensureRolePricesColumn();
   ensurePlayColumns();
   ensureColumn("users", "must_change_password", "must_change_password INTEGER NOT NULL DEFAULT 0");
   ensureColumn("users", "can_recommend", "can_recommend INTEGER NOT NULL DEFAULT 0");
@@ -189,6 +195,14 @@ function ensureRolePlayColumn() {
   if (columns.some((column) => column.name === "can_play")) return;
   database.exec("ALTER TABLE roles ADD COLUMN can_play INTEGER NOT NULL DEFAULT 0");
   database.exec("UPDATE roles SET can_play = 1 WHERE is_admin = 1");
+}
+
+// 行情默认关闭。已有库只给超级管理员打开，其他角色要在用户管理里单独开。
+function ensureRolePricesColumn() {
+  const columns = database.prepare("PRAGMA table_info(roles)").all();
+  if (columns.some((column) => column.name === "can_prices")) return;
+  database.exec("ALTER TABLE roles ADD COLUMN can_prices INTEGER NOT NULL DEFAULT 0");
+  database.exec("UPDATE roles SET can_prices = 1 WHERE is_admin = 1");
 }
 
 function ensureColumn(table, name, definition) {
@@ -745,6 +759,7 @@ function publicAccount(row) {
     canManage: admin,
     canOperate: admin || row.can_operate === 1,
     canPlay: admin || row.can_play === 1,
+    canPrices: admin || row.can_prices === 1,
     canRecommend: row.can_recommend === 1,
     playBalance: row.play_balance || 0,
     mustChangePassword: row.must_change_password === 1,
@@ -752,7 +767,7 @@ function publicAccount(row) {
 }
 
 const userSelect = `
-  SELECT u.id, u.username, u.password_hash, u.role_id, u.play_balance, u.must_change_password, u.can_recommend, u.created_at, r.name AS role_name, r.is_admin, r.can_play, r.can_operate
+  SELECT u.id, u.username, u.password_hash, u.role_id, u.play_balance, u.must_change_password, u.can_recommend, u.created_at, r.name AS role_name, r.is_admin, r.can_play, r.can_operate, r.can_prices
   FROM users u JOIN roles r ON r.id = u.role_id
 `;
 
@@ -764,13 +779,13 @@ function seedAccounts() {
   let adminRole = database.prepare("SELECT id FROM roles WHERE is_admin = 1").get();
   if (!adminRole) {
     const inserted = database.prepare(`
-      INSERT INTO roles (name, is_admin, built_in, can_play, can_operate, created_at) VALUES (?, 1, 1, 1, 1, ?)
+      INSERT INTO roles (name, is_admin, built_in, can_play, can_operate, can_prices, created_at) VALUES (?, 1, 1, 1, 1, 1, ?)
     `).run("超级管理员", stamp);
     adminRole = { id: Number(inserted.lastInsertRowid) };
   }
   if (!database.prepare("SELECT id FROM roles WHERE name IN ('查询', '查看') LIMIT 1").get()) {
     database.prepare(`
-      INSERT INTO roles (name, is_admin, built_in, can_play, can_operate, created_at) VALUES (?, 0, 1, 0, 0, ?)
+      INSERT INTO roles (name, is_admin, built_in, can_play, can_operate, can_prices, created_at) VALUES (?, 0, 1, 0, 0, 0, ?)
     `).run("查询", stamp);
   }
   const password = randomPassword();
@@ -788,13 +803,14 @@ export function takeInitialAdmin() {
 
 export function listRoles() {
   return database.prepare(`
-    SELECT id, name, is_admin, built_in, can_play, can_operate, created_at FROM roles ORDER BY is_admin DESC, id
+    SELECT id, name, is_admin, built_in, can_play, can_operate, can_prices, created_at FROM roles ORDER BY is_admin DESC, id
   `).all().map((row) => ({
     id: row.id,
     name: row.name,
     canManage: row.is_admin === 1,
     canOperate: row.is_admin === 1 || row.can_operate === 1,
     canPlay: row.is_admin === 1 || row.can_play === 1,
+    canPrices: row.is_admin === 1 || row.can_prices === 1,
     builtIn: row.built_in === 1,
   }));
 }
@@ -808,7 +824,7 @@ export function createRole(name, canPlay = false) {
   }
   try {
     const result = database.prepare(`
-      INSERT INTO roles (name, is_admin, built_in, can_play, can_operate, created_at) VALUES (?, 0, 0, ?, ?, ?)
+      INSERT INTO roles (name, is_admin, built_in, can_play, can_operate, can_prices, created_at) VALUES (?, 0, 0, ?, ?, 0, ?)
     `).run(trimmed, canPlay ? 1 : 0, trimmed === "管理员" ? 1 : 0, nowIso());
     return {
       id: Number(result.lastInsertRowid),
@@ -816,6 +832,7 @@ export function createRole(name, canPlay = false) {
       canManage: false,
       canOperate: trimmed === "管理员",
       canPlay: Boolean(canPlay),
+      canPrices: false,
       builtIn: false,
     };
   } catch (error) {
@@ -849,7 +866,8 @@ export function deleteRole(id) {
   database.prepare("DELETE FROM roles WHERE id = ?").run(id);
 }
 
-export function updateRolePlay(id, canPlay) {
+// 只改请求里带上的开关，避免开行情时把试玩关掉。超级管理员始终保留行情权限。
+export function updateRolePermissions(id, patch) {
   const role = database.prepare("SELECT id, is_admin FROM roles WHERE id = ?").get(id);
   if (!role) {
     const error = new Error("角色不存在");
@@ -857,9 +875,39 @@ export function updateRolePlay(id, canPlay) {
     throw error;
   }
   if (role.is_admin !== 1) {
-    database.prepare("UPDATE roles SET can_play = ? WHERE id = ?").run(canPlay ? 1 : 0, id);
+    if (patch.canPlay !== undefined) {
+      database.prepare("UPDATE roles SET can_play = ? WHERE id = ?").run(patch.canPlay ? 1 : 0, id);
+    }
+    if (patch.canPrices !== undefined) {
+      database.prepare("UPDATE roles SET can_prices = ? WHERE id = ?").run(patch.canPrices ? 1 : 0, id);
+    }
   }
   return listRoles().find((item) => item.id === id);
+}
+
+export function updateRolePlay(id, canPlay) {
+  return updateRolePermissions(id, { canPlay });
+}
+
+// 没有保存过时用默认的 6 个。保存后全站按这个顺序显示。
+export function listPriceSymbols() {
+  const rows = database.prepare("SELECT symbol FROM price_watch ORDER BY position").all();
+  if (!rows.length) return [...DEFAULT_WATCH];
+  return rows.map((row) => row.symbol);
+}
+
+export function savePriceSymbols(symbols) {
+  database.exec("BEGIN");
+  try {
+    database.prepare("DELETE FROM price_watch").run();
+    const insert = database.prepare("INSERT INTO price_watch (position, symbol) VALUES (?, ?)");
+    symbols.forEach((symbol, index) => insert.run(index, symbol));
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+  return [...symbols];
 }
 
 export function listUsers() {
@@ -1158,7 +1206,7 @@ export function createSession(userId) {
 export function getSessionUser(token) {
   if (!token) return null;
   const row = database.prepare(`
-    SELECT u.id, u.username, u.role_id, u.play_balance, u.must_change_password, u.can_recommend, r.name AS role_name, r.is_admin, r.can_play, r.can_operate, s.expires_at, s.created_at
+    SELECT u.id, u.username, u.role_id, u.play_balance, u.must_change_password, u.can_recommend, r.name AS role_name, r.is_admin, r.can_play, r.can_operate, r.can_prices, s.expires_at, s.created_at
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     JOIN roles r ON r.id = u.role_id

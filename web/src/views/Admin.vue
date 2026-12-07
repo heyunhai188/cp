@@ -166,6 +166,21 @@ async function togglePlay(role) {
   }
 }
 
+async function togglePrices(role) {
+  error.value = "";
+  try {
+    await request(`/api/admin/roles/${role.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ canPrices: !role.canPrices }),
+    });
+    notice.value = `${role.name}行情权限已${role.canPrices ? "关闭" : "开启"}`;
+    await load();
+  } catch (err) {
+    error.value = err.message || "操作失败";
+  }
+}
+
 async function removeRole(role) {
   if (!window.confirm(`确定删除“${role.name}”角色吗？${roleMemberCount(role.id) ? "该角色仍有用户，删除会被系统拒绝。" : "此操作无法撤销。"}`)) return;
   error.value = "";
@@ -313,13 +328,14 @@ onMounted(async () => {
   <RouterLink class="btn ghost small" to="/play-admin">试玩管理</RouterLink>
 
   <section v-if="pane === 'roles'" id="roles" class="panel admin-section">
-    <div class="admin-section-head"><div><h2>角色权限</h2><p class="quiet">管理员可操作同步、统计规则和预测；查询角色默认只读。试玩权限可单独开关。</p></div><span class="admin-count">{{ roles.length }} 个角色</span></div>
+    <div class="admin-section-head"><div><h2>角色权限</h2><p class="quiet">管理员可操作同步、统计规则和预测；查询角色默认只读。试玩和行情权限可单独开关。</p></div><span class="admin-count">{{ roles.length }} 个角色</span></div>
     <div class="role-list">
       <article v-for="role in roles" :key="role.id" class="role-card">
         <div class="role-card-main"><strong>{{ role.name }}</strong><span v-if="role.canManage" class="admin-badge">唯一超级管理员</span><span v-else class="quiet">{{ role.canOperate ? "网站操作权限" : "只读权限" }}</span></div>
-        <div class="role-card-meta"><span>{{ roleMemberCount(role.id) }} 位用户</span><span :class="role.canPlay ? 'permission-on' : 'permission-off'">{{ role.canPlay ? "可模拟试玩" : "不可试玩" }}</span></div>
+        <div class="role-card-meta"><span>{{ roleMemberCount(role.id) }} 位用户</span><span :class="role.canPlay ? 'permission-on' : 'permission-off'">{{ role.canPlay ? "可模拟试玩" : "不可试玩" }}</span><span :class="role.canPrices ? 'permission-on' : 'permission-off'">{{ role.canPrices ? "可查看行情" : "不可查看行情" }}</span></div>
         <div v-if="!role.canManage" class="role-actions">
           <button class="btn ghost small" type="button" @click="togglePlay(role)">{{ role.canPlay ? "关闭试玩权限" : "开启试玩权限" }}</button>
+          <button class="btn ghost small" type="button" @click="togglePrices(role)">{{ role.canPrices ? "关闭行情" : "开启行情" }}</button>
           <button v-if="!role.builtIn" class="text-btn danger-text" type="button" @click="removeRole(role)">删除角色</button>
         </div>
       </article>

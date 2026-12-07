@@ -25,9 +25,12 @@ const {
   getSessionUser,
   initDatabase,
   listPlayOrders,
+  listPriceSymbols,
   listRoles,
   listUsers,
+  updateRolePermissions,
   resetUserPassword,
+  savePriceSymbols,
   setPlayBalance,
   takeInitialAdmin,
   upsertDraws,
@@ -67,6 +70,7 @@ test("a session opens the account until it is logged out", () => {
   const session = createSession(admin.id);
   assert.equal(getSessionUser(session.token).username, "admin");
   assert.equal(getSessionUser(session.token).canManage, true);
+  assert.equal(getSessionUser(session.token).canPrices, true);
   deleteSession(session.token);
   assert.equal(getSessionUser(session.token), null);
 });
@@ -94,6 +98,32 @@ test("resetting a password issues a one-time password and ends that user's login
   assert.equal(listUsers().find((item) => item.id === user.id).mustChangePassword, true);
   assert.throws(() => changePassword(user.id, reset.password, reset.password), /新密码不能与临时密码相同/);
   deleteUser(user.id);
+});
+
+test("price permission stays off until it is enabled for that role", () => {
+  const view = listRoles().find((item) => item.name === "查询");
+  const adminRole = listRoles().find((item) => item.canManage);
+  assert.equal(view.canPrices, false);
+  assert.equal(adminRole.canPrices, true);
+  updateRolePermissions(adminRole.id, { canPrices: false });
+  assert.equal(listRoles().find((item) => item.id === adminRole.id).canPrices, true);
+
+  const enabled = updateRolePermissions(view.id, { canPrices: true });
+  assert.equal(enabled.canPrices, true);
+  assert.equal(enabled.canPlay, view.canPlay);
+  const user = createUser({ username: "quoter", password: "quote-pass", roleId: view.id });
+  assert.equal(listUsers().find((item) => item.id === user.id).canPrices, true);
+  updateRolePermissions(view.id, { canPlay: true });
+  assert.equal(listRoles().find((item) => item.id === view.id).canPrices, true);
+  deleteUser(user.id);
+  updateRolePermissions(view.id, { canPrices: false, canPlay: false });
+});
+
+test("the shared price list stays on the default coins until it is saved", () => {
+  assert.deepEqual(listPriceSymbols(), ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"]);
+  assert.deepEqual(savePriceSymbols(["LTCUSDT", "BTCUSDT"]), ["LTCUSDT", "BTCUSDT"]);
+  assert.deepEqual(listPriceSymbols(), ["LTCUSDT", "BTCUSDT"]);
+  savePriceSymbols(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"]);
 });
 
 test("deleting a user removes that user's play orders", () => {

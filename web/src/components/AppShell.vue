@@ -49,6 +49,7 @@ function goBack() {
     "/play-admin": "/manage",
     "/admin": "/manage",
     "/manage": "/mine",
+    "/prices": "/mine",
   }[route.path] || "/";
   router.push(fallback);
 }

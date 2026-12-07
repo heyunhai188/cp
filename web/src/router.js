@@ -12,6 +12,7 @@ import Orders from "./views/Orders.vue";
 import PlayAdmin from "./views/PlayAdmin.vue";
 import Manage from "./views/Manage.vue";
 import SsqCheck from "./views/SsqCheck.vue";
+import Prices from "./views/Prices.vue";
 
 function safeNext(value) {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) return "/";
@@ -32,6 +33,7 @@ export const router = createRouter({
         { path: "backtest", redirect: (to) => ({ path: "/predict", query: { ...to.query, tab: "backtest" } }) },
         { path: "query", component: Query, meta: { title: "开奖查询" } },
         { path: "ssq", component: SsqCheck, meta: { title: "双色球核对" } },
+        { path: "prices", component: Prices, meta: { title: "行情", prices: true } },
         { path: "play", component: Play, meta: { title: "模拟试玩", play: true } },
         { path: "orders", component: Orders, meta: { title: "模拟订单", play: true } },
         { path: "mine", component: Mine, meta: { title: "我的" } },
@@ -60,5 +62,6 @@ router.beforeEach(async (to) => {
   if (session.user.mustChangePassword && to.path !== "/mine") return { path: "/mine", query: { passwordRequired: "1" } };
   if (to.meta.manage && !session.user.canManage) return "/";
   if (to.meta.play && !session.user.canPlay) return "/mine";
+  if (to.meta.prices && !session.user.canPrices) return "/";
   return true;
 });
