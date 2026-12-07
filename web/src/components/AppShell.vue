@@ -2,7 +2,7 @@
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NButton, NIcon } from "naive-ui";
-import { HomeOutline, PersonOutline, SearchOutline, TicketOutline, TrendingUpOutline } from "@vicons/ionicons5";
+import { CheckmarkCircleOutline, HomeOutline, PersonOutline, SearchOutline, TicketOutline, TrendingUpOutline } from "@vicons/ionicons5";
 import { logout, session } from "../session.js";
 import { applyTheme, themeStorageKey } from "../theme.js";
 
@@ -17,6 +17,7 @@ const tabs = computed(() => {
   ];
   if (session.user?.canPlay) items.push({ to: "/play", label: "试玩", icon: TicketOutline });
   else items.push({ to: "/query", label: "查询", icon: SearchOutline });
+  items.push({ to: "/ssq", label: "核对", icon: CheckmarkCircleOutline });
   items.push({ to: "/mine", label: "我的", icon: PersonOutline });
   return items;
 });

@@ -78,6 +78,7 @@ import { ensureAdvanceForecasts } from "./src/forecastArchive.js";
 import { presentDraw, summarize } from "./src/stats.js";
 import { officialDrawIsToday } from "./src/sync.js";
 import { syncDraws } from "./src/syncDraws.js";
+import { loadSsqDraws } from "./src/ssqDraws.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
 const webDir = path.join(root, "web", "dist");
@@ -118,6 +119,20 @@ if (createdAdmin) {
   console.log("超级管理员已创建，初始密码写在 data/admin-initial.txt");
 }
 
+// 页面脚本仍只来自本站。核对页的文字识别在浏览器里跑，语言模型从 jsDelivr 下载，票面图片不上传。
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'",
+  "worker-src 'self' blob: https://cdn.jsdelivr.net",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://cdn.jsdelivr.net",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join("; ");
+
 function send(response, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   response.writeHead(status, {
@@ -127,7 +142,7 @@ function send(response, status, payload, extraHeaders = {}) {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
     "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
     "Content-Length": Buffer.byteLength(body),
     ...extraHeaders,
   });
@@ -714,7 +729,7 @@ function serveFile(filePath, response) {
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "same-origin",
       "X-Robots-Tag": "noindex, nofollow, noarchive",
-      "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+      "Content-Security-Policy": CONTENT_SECURITY_POLICY,
     });
     response.end(content);
   });
@@ -1043,6 +1058,15 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/api/draws") {
       draws(url, response, account);
+      return;
+    }
+    // 只返回公开开奖。不接收票面、二维码或投注号码。
+    if (request.method === "GET" && url.pathname === "/api/ssq/draws") {
+      try {
+        send(response, 200, await loadSsqDraws());
+      } catch (error) {
+        send(response, error.status || 502, { error: error.message || "暂时无法获取开奖" });
+      }
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/admin/play") {

@@ -11,6 +11,7 @@ import Play from "./views/Play.vue";
 import Orders from "./views/Orders.vue";
 import PlayAdmin from "./views/PlayAdmin.vue";
 import Manage from "./views/Manage.vue";
+import SsqCheck from "./views/SsqCheck.vue";
 
 function safeNext(value) {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) return "/";
@@ -30,6 +31,7 @@ export const router = createRouter({
         { path: "predict", component: Predict, meta: { title: "号码预测" } },
         { path: "backtest", redirect: (to) => ({ path: "/predict", query: { ...to.query, tab: "backtest" } }) },
         { path: "query", component: Query, meta: { title: "开奖查询" } },
+        { path: "ssq", component: SsqCheck, meta: { title: "双色球核对" } },
         { path: "play", component: Play, meta: { title: "模拟试玩", play: true } },
         { path: "orders", component: Orders, meta: { title: "模拟订单", play: true } },
         { path: "mine", component: Mine, meta: { title: "我的" } },
