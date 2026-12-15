@@ -3,7 +3,8 @@
 import { ref } from "vue";
 import { request } from "../api.js";
 import { session } from "../session.js";
-import { applyTheme, DEFAULT_THEME, THEMES, themeStorageKey } from "../theme.js";
+import { marketTheme, applyMarketTheme } from "../marketTheme.js";
+import { applyTheme, DEFAULT_THEME, THEMES, THEME_EXPLICIT_KEY, themeStorageKey } from "../theme.js";
 
 const oldPassword = ref("");
 const newPassword = ref("");
@@ -15,7 +16,12 @@ const activeTheme = ref(document.documentElement.dataset.theme || DEFAULT_THEME)
 
 function chooseTheme(theme) {
   activeTheme.value = applyTheme(theme.id);
+  localStorage.setItem(THEME_EXPLICIT_KEY, theme.id);
   localStorage.setItem(themeStorageKey(session.user?.id), theme.id);
+}
+
+function chooseAppearance(mode) {
+  applyMarketTheme(mode);
 }
 
 async function changePassword() {
@@ -81,8 +87,16 @@ async function changePassword() {
     <button class="btn gold" type="submit" :disabled="saving">保存新密码</button>
   </form>
   <section class="panel">
+    <h2>浅色 / 深色</h2>
+    <p class="quiet">北京时间 6:00–18:00 用浅色，18:00 后用深色。在这里手动切换会保留到下一次自动切换。</p>
+    <div class="appearance-switch">
+      <button type="button" :class="{ selected: marketTheme === 'light' }" @click="chooseAppearance('light')">浅色</button>
+      <button type="button" :class="{ selected: marketTheme === 'dark' }" @click="chooseAppearance('dark')">深色</button>
+    </div>
+  </section>
+  <section class="panel">
     <h2>页面主题</h2>
-    <p class="quiet">只保存在这台设备上的当前账号，换机不会带走。</p>
+    <p class="quiet">浅色是纸白，深色是夜墨。这里只换强调色和开奖球，保存在这台设备的当前账号。</p>
     <div class="theme-choices">
       <button v-for="theme in THEMES" :key="theme.id" class="theme-option" :class="{ selected: activeTheme === theme.id }" type="button" @click="chooseTheme(theme)">
         <i :style="{ background: theme.swatch }" aria-hidden="true"></i>

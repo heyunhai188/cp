@@ -7,39 +7,36 @@ import { CanvasRenderer } from "echarts/renderers";
 import { CandlestickChart, BarChart, LineChart } from "echarts/charts";
 import { DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
 import VChart from "vue-echarts";
+import {
+  DEFAULT_KLINE_PRIMARY,
+  KLINE_INTERVALS,
+  candleTooltipFields,
+  isKlineInterval,
+  normalizePrimaryIntervals,
+} from "../../../src/priceKlines.js";
 import { request } from "../api.js";
-import { marketTheme, toggleMarketTheme } from "../marketTheme.js";
+import { marketTheme } from "../marketTheme.js";
 
 use([CanvasRenderer, CandlestickChart, BarChart, LineChart, GridComponent, TooltipComponent, DataZoomComponent, LegendComponent]);
 
-const INTERVALS = [
-  { id: "1m", label: "1分" },
-  { id: "3m", label: "3分" },
-  { id: "5m", label: "5分" },
-  { id: "15m", label: "15分" },
-  { id: "1h", label: "1时" },
-  { id: "4h", label: "4时" },
-  { id: "1d", label: "1天" },
-  { id: "1w", label: "1周" },
-  { id: "1M", label: "1月" },
-];
-
 const MA_OPTIONS = [
-  { period: 10, color: "#f0b90b" },
+  { period: 10, color: "#8e8e93" },
   { period: 20, color: "#c994ff" },
   { period: 50, color: "#1e80ff" },
 ];
 
-const PRIMARY = ["15m", "1h", "4h", "1d", "1w"];
 const INTERVAL_KEY = "prices.kline";
+const PRIMARY_KEY = "prices.kline.primary";
 const MA_KEY = "prices.kline.ma";
 
 const route = useRoute();
 const router = useRouter();
 const symbol = computed(() => String(route.params.symbol || "").toUpperCase());
-const interval = ref(localStorage.getItem(INTERVAL_KEY) || "15m");
+const interval = ref(readInterval());
+const primaryIds = ref(readPrimary());
+const draftPrimary = ref([...primaryIds.value]);
 const enabledMa = ref(readMa());
-const moreOpen = ref(false);
+const panelOpen = ref(false);
 const loading = ref(false);
 const refreshing = ref(false);
 const error = ref("");
@@ -47,6 +44,7 @@ const payload = ref(null);
 let timer = null;
 let loadToken = 0;
 
+const intervalMap = computed(() => Object.fromEntries(KLINE_INTERVALS.map((item) => [item.id, item])));
 const titleName = computed(() => payload.value?.name || symbol.value.replace(/USDT$/, ""));
 const pairLabel = computed(() => {
   const base = symbol.value.replace(/USDT$/, "");
@@ -60,9 +58,13 @@ const lastClose = computed(() => {
 });
 const displayPrice = computed(() => ticker.value?.price ?? lastClose.value);
 const displayChange = computed(() => ticker.value?.changePercent ?? null);
-const primaryIntervals = computed(() => INTERVALS.filter((item) => PRIMARY.includes(item.id)));
-const moreIntervals = computed(() => INTERVALS.filter((item) => !PRIMARY.includes(item.id)));
-const moreLabel = computed(() => moreIntervals.value.find((item) => item.id === interval.value)?.label || "更多");
+const primaryIntervals = computed(() => primaryIds.value
+  .map((id) => intervalMap.value[id])
+  .filter(Boolean));
+const customLabel = computed(() => {
+  if (primaryIds.value.includes(interval.value)) return "自定义";
+  return intervalMap.value[interval.value]?.label || "自定义";
+});
 const activeMa = computed(() => MA_OPTIONS.filter((item) => enabledMa.value.includes(item.period)));
 const latestMa = computed(() => {
   const candles = payload.value?.candles || [];
@@ -101,6 +103,7 @@ const option = computed(() => {
   const tone = chartTone.value;
   const closes = candles.map((item) => item.close);
   const categories = candles.map((item) => formatAxis(item.openTime, interval.value));
+  // ECharts candlestick 固定顺序：[开, 收, 低, 高]
   const values = candles.map((item) => [item.open, item.close, item.low, item.high]);
   const volumes = candles.map((item) => ({
     value: item.volume,
@@ -127,23 +130,24 @@ const option = computed(() => {
       borderColor: tone.tipBorder,
       textStyle: { color: tone.tipText, fontSize: 12 },
       formatter(params) {
-        const candle = params?.find((item) => item.seriesType === "candlestick");
-        const volume = params?.find((item) => item.seriesType === "bar");
+        const candleParam = params?.find((item) => item.seriesType === "candlestick");
+        if (!candleParam) return "";
+        const fields = candleTooltipFields(candles, candleParam.dataIndex);
+        if (!fields) return "";
         const mas = (params || []).filter((item) => item.seriesType === "line");
-        if (!candle) return "";
-        const [open, close, low, high] = candle.data;
         const lines = [
-          candle.axisValueLabel,
-          `开 ${formatPrice(open)}`,
-          `高 ${formatPrice(high)}`,
-          `低 ${formatPrice(low)}`,
-          `收 ${formatPrice(close)}`,
+          formatTooltipTime(fields.openTime, interval.value),
+          `开 ${formatPrice(fields.open)}`,
+          `高 ${formatPrice(fields.high)}`,
+          `低 ${formatPrice(fields.low)}`,
+          `收 ${formatPrice(fields.close)}`,
         ];
         for (const row of mas) {
-          if (row.data == null) continue;
-          lines.push(`${row.marker}${row.seriesName} ${formatPrice(row.data)}`);
+          const value = Array.isArray(row.data) ? row.data[row.data.length - 1] : row.data;
+          if (value == null || Number.isNaN(Number(value))) continue;
+          lines.push(`${row.marker}${row.seriesName} ${formatPrice(value)}`);
         }
-        if (volume) lines.push(`量 ${formatVolume(volume.data?.value ?? volume.data)}`);
+        lines.push(`量 ${formatVolume(fields.volume)}`);
         return lines.join("<br/>");
       },
     },
@@ -205,8 +209,8 @@ const option = computed(() => {
         bottom: 4,
         borderColor: tone.zoomBorder,
         backgroundColor: tone.zoomBg,
-        fillerColor: "rgba(240,185,11,0.18)",
-        handleStyle: { color: "#f0b90b" },
+        fillerColor: marketTheme.value === "dark" ? "rgba(231,235,243,0.16)" : "rgba(29,29,31,0.08)",
+        handleStyle: { color: tone.axis },
         textStyle: { color: tone.axis },
         showDetail: false,
       },
@@ -235,6 +239,19 @@ const option = computed(() => {
     ],
   };
 });
+
+function readInterval() {
+  const saved = localStorage.getItem(INTERVAL_KEY);
+  return isKlineInterval(saved) ? saved : "15m";
+}
+
+function readPrimary() {
+  try {
+    return normalizePrimaryIntervals(JSON.parse(localStorage.getItem(PRIMARY_KEY) || "null"));
+  } catch {
+    return [...DEFAULT_KLINE_PRIMARY];
+  }
+}
 
 function readMa() {
   try {
@@ -276,18 +293,34 @@ function movingAverage(closes, period) {
 function refreshMs(span) {
   if (span === "1m") return 4000;
   if (span === "3m" || span === "5m") return 6000;
-  if (span === "15m") return 10000;
-  if (span === "1h" || span === "4h") return 15000;
+  if (span === "15m" || span === "30m") return 10000;
+  if (span === "1h" || span === "2h" || span === "4h") return 15000;
+  if (span === "6h" || span === "8h" || span === "12h") return 20000;
   return 45000;
+}
+
+function pad(value) {
+  return String(value).padStart(2, "0");
 }
 
 function formatAxis(timestamp, span) {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return "";
-  const part = (value) => String(value).padStart(2, "0");
-  if (span === "1d" || span === "1w" || span === "1M") return `${part(date.getMonth() + 1)}-${part(date.getDate())}`;
-  if (span === "1h" || span === "4h") return `${part(date.getMonth() + 1)}-${part(date.getDate())} ${part(date.getHours())}:00`;
-  return `${part(date.getHours())}:${part(date.getMinutes())}`;
+  if (span === "1d" || span === "3d" || span === "1w" || span === "1M") {
+    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+  if (span.endsWith("h")) {
+    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:00`;
+  }
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formatTooltipTime(timestamp, span) {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "--";
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  if (span === "1d" || span === "3d" || span === "1w" || span === "1M") return day;
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function formatPrice(value) {
@@ -346,9 +379,38 @@ async function load({ silent = false } = {}) {
 }
 
 function chooseInterval(id) {
+  if (!isKlineInterval(id)) return;
   interval.value = id;
   localStorage.setItem(INTERVAL_KEY, id);
-  moreOpen.value = false;
+}
+
+function openPanel() {
+  draftPrimary.value = [...primaryIds.value];
+  panelOpen.value = !panelOpen.value;
+}
+
+function toggleFavorite(id) {
+  if (!isKlineInterval(id)) return;
+  const set = new Set(draftPrimary.value);
+  if (set.has(id)) {
+    if (set.size <= 1) return;
+    set.delete(id);
+  } else {
+    if (set.size >= 8) return;
+    set.add(id);
+  }
+  draftPrimary.value = normalizePrimaryIntervals(KLINE_INTERVALS.map((item) => item.id).filter((item) => set.has(item)));
+}
+
+function savePrimary() {
+  primaryIds.value = normalizePrimaryIntervals(draftPrimary.value);
+  localStorage.setItem(PRIMARY_KEY, JSON.stringify(primaryIds.value));
+  panelOpen.value = false;
+}
+
+function pickAndClose(id) {
+  chooseInterval(id);
+  panelOpen.value = false;
 }
 
 function schedule() {
@@ -391,7 +453,6 @@ watch(pairLabel, (value) => {
         <strong>{{ pairLabel }}</strong>
         <span>{{ titleName }}</span>
       </div>
-      <button type="button" class="bn-theme-btn" @click="toggleMarketTheme">{{ marketTheme === "dark" ? "浅色" : "深色" }}</button>
     </header>
 
     <div class="bn-quote" :class="changeClass(displayChange)">
@@ -414,18 +475,36 @@ watch(pairLabel, (value) => {
         :class="{ on: interval === item.id }"
         @click="chooseInterval(item.id)"
       >{{ item.label }}</button>
-      <button type="button" :class="{ on: moreOpen || moreIntervals.some((item) => item.id === interval) }" @click="moreOpen = !moreOpen">
-        {{ moreLabel }}
+      <button type="button" :class="{ on: panelOpen || !primaryIds.includes(interval) }" @click="openPanel">
+        {{ customLabel }}
       </button>
     </div>
-    <div v-if="moreOpen" class="bn-more">
-      <button
-        v-for="item in moreIntervals"
-        :key="item.id"
-        type="button"
-        :class="{ on: interval === item.id }"
-        @click="chooseInterval(item.id)"
-      >{{ item.label }}</button>
+
+    <div v-if="panelOpen" class="bn-interval-panel">
+      <div class="bn-interval-head">
+        <strong>选择周期</strong>
+        <span>点周期立刻切换；勾选可放进顶栏（最多 8 个）</span>
+      </div>
+      <div class="bn-more">
+        <button
+          v-for="item in KLINE_INTERVALS"
+          :key="item.id"
+          type="button"
+          class="bn-interval-pick"
+          :class="{ on: interval === item.id, fav: draftPrimary.includes(item.id) }"
+          @click="pickAndClose(item.id)"
+        >
+          {{ item.label }}
+          <em
+            :class="{ on: draftPrimary.includes(item.id) }"
+            @click.stop="toggleFavorite(item.id)"
+          >{{ draftPrimary.includes(item.id) ? "★" : "☆" }}</em>
+        </button>
+      </div>
+      <div class="bn-interval-actions">
+        <button type="button" class="bn-ghost" @click="panelOpen = false">取消</button>
+        <button type="button" class="bn-solid" @click="savePrimary">保存顶栏</button>
+      </div>
     </div>
 
     <div class="bn-ma-bar">

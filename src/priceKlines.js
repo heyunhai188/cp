@@ -1,15 +1,24 @@
 // 币安公开 K 线。只给服务端拉，页面不直连交易所。
+// 周期与币安现货 klines 文档一致（不含 1s）。
 export const KLINE_INTERVALS = [
   { id: "1m", label: "1分" },
   { id: "3m", label: "3分" },
   { id: "5m", label: "5分" },
   { id: "15m", label: "15分" },
+  { id: "30m", label: "30分" },
   { id: "1h", label: "1时" },
+  { id: "2h", label: "2时" },
   { id: "4h", label: "4时" },
-  { id: "1d", label: "天" },
-  { id: "1w", label: "周" },
-  { id: "1M", label: "月" },
+  { id: "6h", label: "6时" },
+  { id: "8h", label: "8时" },
+  { id: "12h", label: "12时" },
+  { id: "1d", label: "1天" },
+  { id: "3d", label: "3天" },
+  { id: "1w", label: "1周" },
+  { id: "1M", label: "1月" },
 ];
+
+export const DEFAULT_KLINE_PRIMARY = ["15m", "1h", "4h", "1d", "1w"];
 
 const ALLOWED = new Set(KLINE_INTERVALS.map((item) => item.id));
 
@@ -19,6 +28,10 @@ function klineError(message, status = 400) {
   return error;
 }
 
+export function isKlineInterval(value) {
+  return ALLOWED.has(String(value || "").trim());
+}
+
 export function normalizeKlineQuery(symbol, interval, allowedSymbols) {
   const nextSymbol = String(symbol || "").trim().toUpperCase();
   const nextInterval = String(interval || "15m").trim();
@@ -26,6 +39,19 @@ export function normalizeKlineQuery(symbol, interval, allowedSymbols) {
   if (!ALLOWED.has(nextInterval)) throw klineError("周期无效");
   if (allowedSymbols && !allowedSymbols.has(nextSymbol)) throw klineError("这个品种不在当前行情名单里", 404);
   return { symbol: nextSymbol, interval: nextInterval };
+}
+
+export function normalizePrimaryIntervals(ids, fallback = DEFAULT_KLINE_PRIMARY) {
+  const seen = new Set();
+  const next = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const value = String(id || "").trim();
+    if (!ALLOWED.has(value) || seen.has(value)) continue;
+    seen.add(value);
+    next.push(value);
+    if (next.length >= 8) break;
+  }
+  return next.length ? next : [...fallback];
 }
 
 // 币安返回数组：[开盘时间, 开, 高, 低, 收, 成交量, ...]
@@ -45,6 +71,20 @@ export function normalizeKlines(rows) {
     && Number.isFinite(item.low)
     && Number.isFinite(item.close)
   ));
+}
+
+// ECharts candlestick 系列里 data 是 [开, 收, 低, 高]，tooltip 有时会多带下标；提示框一律回查原始蜡烛。
+export function candleTooltipFields(candles, dataIndex) {
+  const candle = Array.isArray(candles) ? candles[dataIndex] : null;
+  if (!candle) return null;
+  return {
+    openTime: candle.openTime,
+    open: candle.open,
+    high: candle.high,
+    low: candle.low,
+    close: candle.close,
+    volume: candle.volume,
+  };
 }
 
 export async function loadBinanceKlines(symbol, interval, { fetchImpl = fetch, limit = 200 } = {}) {

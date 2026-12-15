@@ -4,8 +4,8 @@ import { useRoute, useRouter } from "vue-router";
 import { NButton, NIcon } from "naive-ui";
 import { CheckmarkCircleOutline, HomeOutline, PersonOutline, SearchOutline, TicketOutline, TrendingUpOutline } from "@vicons/ionicons5";
 import { logout, session } from "../session.js";
-import { marketTheme, toggleMarketTheme } from "../marketTheme.js";
-import { applyTheme, DEFAULT_THEME, themeStorageKey } from "../theme.js";
+import { marketTheme } from "../marketTheme.js";
+import { applyTheme, loadThemeId, themeStorageKey } from "../theme.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -33,8 +33,8 @@ watch(title, (value) => {
 }, { immediate: true });
 
 watch(() => session.user?.id, (userId) => {
-  const saved = localStorage.getItem(themeStorageKey(userId)) || localStorage.getItem("lottery.theme") || DEFAULT_THEME;
-  applyTheme(saved);
+  const saved = localStorage.getItem(themeStorageKey(userId)) || localStorage.getItem("lottery.theme");
+  applyTheme(loadThemeId(saved));
 }, { immediate: true });
 
 function active(tab) {
@@ -70,20 +70,19 @@ async function onLogout() {
 <template>
   <div
     class="app-frame"
-    :class="{ 'has-nav': !session.user?.mustChangePassword && showChrome, 'market-mode': marketMode }"
-    :data-market-theme="marketMode ? marketTone : undefined"
+    :class="{ 'has-nav': !session.user?.mustChangePassword && showChrome, 'market-mode': true }"
+    :data-market-theme="marketTone"
   >
-    <header v-if="showChrome" class="app-bar" :class="{ 'has-back': showBack, 'market-bar': marketMode }">
+    <header v-if="showChrome" class="app-bar" :class="{ 'has-back': showBack, 'market-bar': true }">
       <strong>{{ marketMode ? "行情" : title }}</strong>
       <n-button v-if="showBack" text class="back-trigger" aria-label="返回上一页" @click="goBack"><span aria-hidden="true">‹</span>返回</n-button>
-      <button v-if="marketMode" class="market-theme-toggle" type="button" @click="toggleMarketTheme">{{ marketTone === "dark" ? "浅色" : "深色" }}</button>
-      <n-button v-if="session.user?.canManage && !session.user?.mustChangePassword && !marketMode" text text-color="#ffffff" class="manage-shortcut" @click="router.push('/manage')">管理</n-button>
-      <n-button v-if="!marketMode" text text-color="#ffffff" class="exit" @click="onLogout">退出</n-button>
+      <n-button v-if="session.user?.canManage && !session.user?.mustChangePassword && !marketMode" text class="manage-shortcut" @click="router.push('/manage')">管理</n-button>
+      <n-button v-if="!marketMode" text class="exit" @click="onLogout">退出</n-button>
     </header>
     <main class="page" :class="{ 'play-page': route.path === '/play', 'market-page': marketMode, 'market-chart-page': marketChart }">
       <RouterView />
     </main>
-    <nav v-if="!session.user?.mustChangePassword && showChrome" class="tabbar" :class="{ 'market-tabbar': marketMode }">
+    <nav v-if="!session.user?.mustChangePassword && showChrome" class="tabbar market-tabbar">
       <p class="side-brand">开奖统计</p>
       <n-button
         v-for="tab in tabs"

@@ -1,4 +1,4 @@
-// 行情页深浅色：按北京时间早晚自动切换。白天浅色，傍晚后深色。
+// 全站深浅色：按北京时间早晚自动切换。白天浅色，傍晚后深色。
 
 export const MARKET_THEME_TZ = "Asia/Shanghai";
 export const MARKET_LIGHT_START_HOUR = 6;

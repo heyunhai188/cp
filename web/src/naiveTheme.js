@@ -1,23 +1,29 @@
 import { computed } from "vue";
+import { darkTheme } from "naive-ui";
+import { marketTheme } from "./marketTheme.js";
 import { activeThemeId } from "./theme.js";
 
 const PALETTES = {
-  "data-teal": { primary: "#0f6b5c", hover: "#2a9b86", pressed: "#0a4f44" },
-  classic: { primary: "#8d3aad", hover: "#a45cc4", pressed: "#6d248c" },
-  "sport-red": { primary: "#c1282e", hover: "#e45736", pressed: "#861a23" },
-  "welfare-blue": { primary: "#2862a8", hover: "#4785d6", pressed: "#173d70" },
-  emerald: { primary: "#167458", hover: "#39a77c", pressed: "#0d503e" },
-  "festive-red": { primary: "#ce2730", hover: "#f04b3e", pressed: "#941b25" },
+  neutral: { primary: "#1e4d7b", dark: "#b7cbe2", hover: "#173f66", pressed: "#122f4c" },
+  "data-teal": { primary: "#0f6b5c", dark: "#8ed4c4", hover: "#0c5a4e", pressed: "#08483e" },
+  classic: { primary: "#7a3e9d", dark: "#e0b7ee", hover: "#68348a", pressed: "#542a70" },
+  "sport-red": { primary: "#c23b32", dark: "#f0b0a8", hover: "#a8322b", pressed: "#8a2822" },
+  "welfare-blue": { primary: "#2a62b0", dark: "#b7d0f5", hover: "#235396", pressed: "#1c457c" },
+  emerald: { primary: "#1a7a58", dark: "#9ed9c0", hover: "#15664a", pressed: "#10523b" },
+  "festive-red": { primary: "#c43138", dark: "#f3b4b4", hover: "#a8292f", pressed: "#8c2127" },
 };
 
+export const naiveTheme = computed(() => (marketTheme.value === "dark" ? darkTheme : null));
+
 export const naiveThemeOverrides = computed(() => {
-  const palette = PALETTES[activeThemeId.value] || PALETTES["data-teal"];
+  const palette = PALETTES[activeThemeId.value] || PALETTES.neutral;
+  const accent = marketTheme.value === "dark" ? palette.dark : palette.primary;
   return {
     common: {
-      primaryColor: palette.primary,
+      primaryColor: accent,
       primaryColorHover: palette.hover,
       primaryColorPressed: palette.pressed,
-      primaryColorSuppl: palette.hover,
+      primaryColorSuppl: accent,
       borderRadius: "10px",
       fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
     },
